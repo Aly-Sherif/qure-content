@@ -9,7 +9,7 @@ const ICON = {
   linkedin:'<rect x="2" y="2" width="16" height="16" rx="3"/><path d="M6 9v5M6 6v.1M9.500 14V9M9.500 11.200c0-1.300.9-2.200 2.200-2.200S14 9.800 14 11.200V14"/>',
   blog:'<path d="M4 2h9l3 3v13H4zM7 8h6M7 11h6M7 14h4"/>'};
 const icon = k => `<svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k] || ICON.blog}</svg>`;
-let D, key, month, lastGood = 0, trail = [], filter = {status:'', on:'', kind:'', q:''};
+let D, raw, key, month, lastGood = 0, trail = [], filter = {status:'', on:'', kind:'', q:''};
 // ---- language: remembered on this device; the first visit follows the phone's language
 let lang = (() => { try { const s = localStorage.getItem('qure-lang'); if (WORDS[s]) return s; } catch {} return (navigator.language || '').startsWith('ar') ? 'ar' : 'en'; })(), W = WORDS[lang];
 const tx = (o, f) => (lang === 'ar' && (f === 'text' ? o.ar : o.ar?.[f])) || o[f] || '';
@@ -22,7 +22,7 @@ function chrome() {
 const fresh = () => { $('#fresh').textContent = $('#fresh2').textContent = D ? W.updated(nice(D.updated), clock(D.updated)) : ''; };
 function speak(l) {
   lang = l; W = WORDS[l]; try { localStorage.setItem('qure-lang', l); } catch {}
-  chrome(); if (D) { draw(app.dataset.page || 'today'); if (sheet.open) post(sheet.dataset.id); } else if ($('#gate')) gate();
+  chrome(); if (D) { overlay(); draw(app.dataset.page || 'today'); if (sheet.open) post(sheet.dataset.id); } else if ($('#gate')) gate();
 }
 
 // ---- password: the files online are encrypted; the key is made from the password on this device only
@@ -58,7 +58,7 @@ async function save(i) {
 }
 function grab(url, name) { const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); }
 function gate(msg = '') {
-  key = D = undefined; store.clear(); blobs.forEach(p => p.then(x => URL.revokeObjectURL(x.url), () => {})); blobs.clear();
+  key = D = raw = undefined; inbox.list = []; inbox.key = null; store.clear(); blobs.forEach(p => p.then(x => URL.revokeObjectURL(x.url), () => {})); blobs.clear();
   if (sheet.open) sheet.close();
   document.body.classList.add('locked'); delete app.dataset.page; fresh();
   if (!globalThis.crypto?.subtle) { app.innerHTML = '<p class="empty">' + W.https + '</p>'; return; }
@@ -172,47 +172,152 @@ function all() {
   <div class="tabs" role="group" aria-label="${W.type}">${tabs()}</div><div id="list">${cards()}</div>`;
 }
 const refill = () => { $('#list').innerHTML = cards(); $('.tabs').innerHTML = tabs(); hydrate(app); };
-// ---- ideas and requests: written here, sent on WhatsApp, answered in the list
-const DRAFT = 'qure-draft', SENT = 'qure-sent', local = {get(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }};
-const blank = () => ({kind:'', topic:[], on:[], when:'any', date:'', text:'', link:'', name:local.get('qure-name', '')});
-let ask = {...blank(), ...local.get(DRAFT, {})}, photo = null;
-const KINDS = ['video', 'image', 'story', 'text', 'article'], SPOTS = ['instagram', 'facebook', 'linkedin', 'group', 'blog'], STEPS = ['sent', 'planned', 'making', 'done'];
-const topicName = k => k === 'x' ? W.elseT : W.topics[k];
-const wa = t => window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank', 'noopener');
-const askText = ref => [W.msg.head + (ref ? ` (#${ref})` : ''), '', `${W.msg.kind}: ${ask.kind ? W.k[ask.kind] : W.notSure}`, ask.topic.length && `${W.msg.topic}: ${ask.topic.map(topicName).join(W.c)}`, ask.on.length && `${W.msg.on}: ${ask.on.map(acc).join(W.c)}`,
-  `${W.msg.when}: ${ask.when === 'date' && ask.date ? fmt(ask.date, {weekday:'long', day:'numeric', month:'long'}) : W.whens[ask.when === 'date' ? 'any' : ask.when]}`, '', ask.text.trim() || '…', ask.link.trim() && `\n${W.msg.link}: ${ask.link.trim()}`, ask.name.trim() && `\n${W.msg.name}: ${ask.name.trim()}`].filter(x => x || x === '').join('\n');
-const chips = (f, L) => `<div class="chips" role="group" aria-label="${W.q[f]}">${L.map(([v, t, ic]) => `<button type="button" data-ask="${f}" data-v="${v}" aria-pressed="${Array.isArray(ask[f]) ? ask[f].includes(String(v)) : ask[f] === v}">${ic ? icon(ic) : ''}${t}</button>`).join('')}</div>`;
-function reqs() {
-  const L = D.requests || [], mine = local.get(SENT, []).filter(m => !L.some(r => r.ref === m.ref)).map(m => ({...m, status:'sent'}));
-  return [...mine, ...L].map(r => { const n = STEPS.indexOf(r.status); return `<li class="req"><p dir="auto"><b>${esc(tx(r, 'title'))}</b></p><small>${nice(r.at)}</small><ol class="track" aria-label="${W.steps[r.status]}">${STEPS.map((k, x) => `<li class="${x <= n ? 'on' : ''}"${x === n ? ' aria-current="step"' : ''}>${W.steps[k]}</li>`).join('')}</ol>${r.reply ? `<p class="lead" dir="auto">${W.reply}${esc(tx(r, 'reply'))}</p>` : ''}${r.item && byId(r.item) ? `<a class="go" href="#/post/${esc(r.item)}">${W.seePost}</a>` : ''}</li>`; }).join('') || `<li class="empty">${W.noMine}</li>`;
+// ---- the inbox: everything written on this page is encrypted here and kept in one private box, then read back by both sides
+const local = {get(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }};
+const inbox = {list:[], queue:local.get('qure-queue', []), key:null, busy:false};
+const boxUrl = p => (D.api.base || 'https://api.github.com') + `/repos/${D.api.repo}/issues/${p}`;
+const big64 = b => { let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
+const boxKey = async () => inbox.key ??= await crypto.subtle.importKey('raw', un64(D.api.ek), 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function shut(o) { const iv = crypto.getRandomValues(new Uint8Array(12)), c = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM', iv}, await boxKey(), new TextEncoder().encode(JSON.stringify(o)))), out = new Uint8Array(12 + c.length); out.set(iv); out.set(c, 12); return big64(out); }
+async function unshut(t) { const b = un64(t); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM', iv:b.subarray(0, 12)}, await boxKey(), b.subarray(12)))); }
+async function box(path, body) {
+  const x = await fetch(boxUrl(path), {method:body ? 'POST' : 'GET', cache:'no-store', headers:{Authorization:'Bearer ' + D.api.key, Accept:'application/vnd.github+json', ...(body ? {'Content-Type':'application/json'} : {})}, body:body && JSON.stringify({body})});
+  if (!x.ok) throw new Error('box ' + x.status); return x.json();
 }
-function ideas() {
+async function sync() {
+  if (!D?.api) return; const L = [];
+  try { for (let p = 1; p < 30; p++) { const c = await box(`1/comments?per_page=100&page=${p}`); for (const m of c) if (m.body?.startsWith('e1:')) try { L.push({...await unshut(m.body.slice(3).trim()), n:m.id}); } catch {} if (c.length < 100) break; } } catch { return; }
+  if (JSON.stringify(L.map(e => e.id)) !== JSON.stringify(inbox.list.map(e => e.id))) { inbox.list = L; overlay(); refresh(); }
+  flush();
+}
+async function flush() {
+  if (!D?.api || inbox.busy) return; inbox.busy = true;
+  try {
+    while (inbox.queue.length) {
+      const e = inbox.queue[0], {att, ...x} = e;
+      if (att) { const t = await shut(att); x.files = []; for (let i = 0; i < t.length; i += 60000) x.files.push((await box('2/comments', 'f1:' + t.slice(i, i + 60000))).id); }
+      const m = await box('1/comments', 'e1:' + await shut(x));
+      inbox.queue.shift(); inbox.list.push({...x, n:m.id}); local.set('qure-queue', inbox.queue); overlay(); refresh();
+    }
+  } catch { refresh(); } finally { inbox.busy = false; }
+}
+function send(e) {
+  e = {id:Math.random().toString(36).slice(2, 10), at:now(), name:local.get('qure-name', '').trim(), ...e}; inbox.queue.push(e);
+  if (!local.set('qure-queue', inbox.queue)) toast(W.noRoom);
+  overlay(); refresh(); flush(); return e;
+}
+const entries = () => { const L = [...inbox.list, ...inbox.queue.filter(q => !inbox.list.some(x => x.id === q.id)).map(q => ({...q, wait:true}))], gone = new Set(L.filter(e => e.t === 'undo').map(e => e.to)); return L.filter(e => e.t !== 'undo' && !gone.has(e.id)); };
+// what people decided shows at once, before the list itself is updated
+function overlay() {
+  D = structuredClone(raw);
+  for (const e of entries()) {
+    const i = byId(e.item); if (!i || (i.askedAt && e.at < i.askedAt)) continue;
+    if (e.t === 'ok' && (i.stage === 'approval' || i.changed)) { delete i.stage; delete i.needs; delete i.changed; outs(i).forEach(p => { if (p.status === 'planned') p.status = 'ready'; }); if (!outs(i).length) i.placements = [{on:'instagram', status:'ready', by:'hand'}]; }
+    else if (e.t === 'change' && (i.stage === 'approval' || !i.stage)) { i.stage = 'making'; i.changed = true; i.needs = W.changeAsked + e.text; i.ar = {...i.ar, needs:W.changeAsked + e.text}; }
+    else if (e.t === 'posted') { const p = outs(i).find(p => p.on === e.on && p.status !== 'published' && (!e.where || p.where === e.where)); if (p) Object.assign(p, {status:'published', at:e.at}); }
+    else if (e.t === 'vote') i.vote = e.v;
+  }
+}
+function refresh() {
+  badge();
+  if (sheet.open) { const i = byId(sheet.dataset.id), T = $('#thread'); if (i && T) T.innerHTML = thread(i); return; }
+  if (app.dataset.page === 'ideas') { const Q = $('.reqs'); if (Q) Q.innerHTML = reqs(); return; }
+  if (app.dataset.page && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) { const y = scrollY; draw(app.dataset.page); scrollTo(0, y); }
+}
+const fromTeam = () => inbox.list.filter(e => e.team);
+function badge() { const n = fromTeam().filter(e => e.n > local.get('qure-seen', 0)).length, a = $('[data-nav=ideas]'); a.classList.toggle('new', n > 0); a.dataset.n = n || ''; }
+
+// ---- ideas: pick from ours, or ask for your own
+const DRAFT = 'qure-draft';
+const blank = () => ({kind:'', topic:[], on:[], when:'any', date:'', text:'', link:'', name:local.get('qure-name', '')});
+let ask = {...blank(), ...local.get(DRAFT, {})}, photo = null, voice = null, rec = null, tab = '', at = 0;
+const KINDS = ['video', 'image', 'story', 'text', 'article'], SPOTS = ['instagram', 'facebook', 'linkedin', 'group', 'blog'], STEPS = ['sent', 'planned', 'making', 'done'];
+const topicName = k => k === 'x' ? W.other2 : W.topics[k];
+const askWhen = a => a.when === 'date' && a.date ? fmt(a.date, {weekday:'long', day:'numeric', month:'long'}) : W.whens[a.when === 'date' ? 'any' : a.when];
+const askLine = a => [a.kind ? W.k[a.kind] : W.notSure, (a.topic || []).map(topicName).join(W.c), (a.on || []).map(acc).join(W.c), askWhen(a)].filter(Boolean).join(' · ');
+const chips = (f, L) => `<div class="chips" role="group" aria-label="${W.q[f]}">${L.map(([v, t, ic]) => `<button type="button" data-ask="${f}" data-v="${v}" aria-pressed="${Array.isArray(ask[f]) ? ask[f].includes(String(v)) : ask[f] === v}">${ic ? icon(ic) : ''}${t}</button>`).join('')}</div>`;
+const files = e => e.files || e.att ? `<button type="button" class="link" data-files="${esc(e.id)}">${e.has === 'both' ? W.seeBoth : e.has === 'voice' ? W.playVoice : W.seePhoto}</button><span class="filebox" id="f-${esc(e.id)}"></span>` : '';
+const line = e => (lang === 'ar' && e.ar) || e.text || '';
+const picks = () => D.items.filter(i => i.pick);
+function reqs() {
+  const E = entries(), L = E.filter(e => e.t === 'idea').reverse();
+  return L.map(e => { const R = E.filter(x => x.t === 'reply' && x.to === e.id), last = R.filter(x => x.status).pop(), n = STEPS.indexOf(last?.status || 'sent'), it = R.map(x => byId(x.item)).filter(Boolean).pop();
+    return `<li class="req">${e.text ? `<p dir="auto"><b>${esc(e.text)}</b></p>` : ''}<small>${askLine(e)}<br>${[e.name && esc(e.name), `${nice(e.at)}${W.c}${clock(e.at)}`].filter(Boolean).join(W.c)}${e.wait ? `${W.c}<em>${D.api ? W.sending : W.waiting}</em>` : ''}</small> ${e.link ? `<a class="go" href="${esc(/^https?:\/\//i.test(e.link) ? e.link : 'https://' + e.link)}" target="_blank" rel="noopener noreferrer">${W.openLink}</a>` : ''} ${files(e)}
+    <ol class="track" aria-label="${W.steps[STEPS[n]]}">${STEPS.map((k, x) => `<li class="${x <= n ? 'on' : ''}"${x === n ? ' aria-current="step"' : ''}>${W.steps[k]}</li>`).join('')}</ol>${R.filter(x => x.text).map(x => `<p class="lead" dir="auto"><b>${W.team}:</b> ${esc(line(x))}</p>`).join('')}${it ? `<a class="go" href="${to(it)}">${W.seePost}</a>` : ''}${n === 0 ? `<button type="button" class="link" data-undo="${esc(e.id)}">${W.takeBack}</button>` : ''}</li>`; }).join('') || `<li class="empty">${W.noMine}</li>`;
+}
+function pick() {
+  const P = picks(), left = P.filter(i => !i.vote), i = left[at % Math.max(1, left.length)], got = v => P.filter(i => i.vote === v);
+  const cover = i => i.thumb ? `<img data-m="${esc(i.id)}" alt="">` : `<span class="hook" dir="auto">${esc(tx(i, 'hook'))}</span>`;
+  const small = L => `<div class="picked">${L.map(i => `<div class="mini1 d${i.dir}"><a href="${to(i)}"><b dir="auto">${esc(tx(i, 'title'))}</b></a><button type="button" class="link" data-vote="" data-id="${esc(i.id)}">${W.changeMind}</button></div>`).join('')}</div>`;
+  return `<p class="lead">${W.pickLead}</p>${i ? `<div class="deck"><article class="swipe" id="swipe" data-id="${esc(i.id)}"><div class="cover d${i.dir}">${cover(i)}</div>
+  <div class="txt"><span class="tagd">${esc(W.dirs[i.dir])}</span><h2 dir="auto">${esc(tx(i, 'title'))}</h2>${i.thumb ? `<p class="hookline" dir="auto">“${esc(tx(i, 'hook'))}”</p>` : ''}<p dir="auto">${esc(tx(i, 'note'))}</p><p class="lead">${W.k[i.type]}${i.size ? W.c + esc(tx(i, 'size')) : ''}<br>${i.needs ? `<b>${W.fromYou}</b> <bdi>${esc(tx(i, 'needs'))}</bdi>` : W.allUs}</p></div></article>
+  <div class="votes"><button class="btn no" data-vote="no" data-id="${esc(i.id)}">${W.vote.no}</button><button class="btn" data-vote="maybe" data-id="${esc(i.id)}">${W.vote.maybe}</button><button class="btn main" data-vote="yes" data-id="${esc(i.id)}">${W.vote.yes}</button></div>
+  <p class="lead mid2">${W.leftN(left.length)} <button type="button" class="link" data-skip>${W.skip}</button></p></div>` : `<p class="empty">${W.allPicked}</p>`}
+  ${['yes', 'maybe', 'no'].filter(v => got(v).length).map(v => `<section class="shelfbox"><div class="head"><h2>${W.voted[v]} <small>${got(v).length}</small></h2></div>${small(got(v))}</section>`).join('')}`;
+}
+function askForm() {
   const h = (f, x) => `<h2>${W.q[f]}${x ? ` <small>${x}</small>` : ''}</h2>`, need = D.items.filter(i => i.ask);
-  return `<h1>${W.ideasHead}</h1><p class="lead">${W.ideasLead}</p><div class="cols askcols"><form class="ask" id="ask">
+  return `<div class="cols askcols"><form class="ask" id="ask">
+  <section>${h('text')}<p class="mini">${W.startHead}</p><div class="chips starts">${W.starts.map((x, n) => `<button type="button" data-start="${n}">${x[0]}</button>`).join('')}</div><textarea id="asktext" data-f="text" rows="5" dir="auto" maxlength="1500" aria-label="${W.q.text}" placeholder="${W.textHint}">${esc(ask.text)}</textarea>
+  <div class="extras"><button type="button" class="btn" data-rec>${W.record}</button><label class="btn file">${W.q.photo}<input type="file" id="photo" accept="image/*"></label></div><div id="extras"></div><p class="err" id="askerr" role="alert"></p></section>
   <section>${h('kind')}${chips('kind', [['', W.notSure], ...KINDS.map(k => [k, W.k[k]])])}</section>
-  <section>${h('text')}<p class="mini">${W.startHead}</p><div class="chips starts">${W.starts.map((x, n) => `<button type="button" data-start="${n}">${x[0]}</button>`).join('')}</div><textarea id="asktext" data-f="text" rows="5" dir="auto" maxlength="1500" aria-label="${W.q.text}" placeholder="${W.textHint}">${esc(ask.text)}</textarea><p class="err" id="askerr" role="alert"></p></section>
-  <section>${h('topic', W.many)}${chips('topic', [...W.topics.map((t, n) => [String(n), t]), ['x', W.elseT]])}</section>
+  <section>${h('topic', W.many)}${chips('topic', [...W.topics.map((t, n) => [String(n), t]), ['x', W.other2]])}</section>
   <section>${h('on', W.many)}${chips('on', SPOTS.map(k => [k, acc(k), k]))}</section>
   <section>${h('when')}${chips('when', Object.entries(W.whens))}<input type="date" data-f="date" aria-label="${W.whens.date}" min="${day(now())}" value="${esc(ask.date)}"${ask.when === 'date' ? '' : ' hidden'}></section>
-  <section class="two"><label>${h('link', W.opt)}<input type="url" inputmode="url" data-f="link" dir="ltr" placeholder="https://" value="${esc(ask.link)}"></label><label>${h('name', W.opt)}<input type="text" data-f="name" dir="auto" autocomplete="name" value="${esc(ask.name)}"></label></section>
-  ${canPhoto() ? `<section>${h('photo', W.opt)}<label class="btn file">${W.q.photo}<input type="file" id="photo" accept="image/*"></label> <span id="photoname"></span></section>` : ''}
-  </form><div class="stack"><section class="panel bubblebox"><div class="head"><h2>${W.preview}</h2></div><pre class="bubble" id="bubble" dir="auto"></pre><button class="btn main wide" data-sendask>${W.send}</button></section>
-  ${need.length ? `<section class="panel"><div class="head"><h2>${W.needYou}</h2></div>${need.map(i => `<a class="row" href="${to(i)}">${thumb(i)}<span class="mid"><b dir="auto">${esc(tx(i, 'needs'))}</b><small><span dir="auto">${esc(tx(i, 'title'))}</span></small></span></a>`).join('')}</section>` : ''}
-  <section class="panel"><div class="head"><h2>${W.mine}</h2></div><ul class="reqs">${reqs()}</ul></section></div></div>`;
+  <section class="two"><label>${h('link', W.opt)}<input type="text" inputmode="url" data-f="link" dir="ltr" placeholder="https://" value="${esc(ask.link)}"></label><label>${h('name', W.opt)}<input type="text" data-f="name" dir="auto" autocomplete="name" value="${esc(ask.name)}"></label></section>
+  </form><div class="stack"><section class="panel sendbox"><div class="head"><h2>${W.preview}</h2></div><div class="bubble" id="bubble"></div><button class="btn main wide" data-sendask>${W.send}</button><p class="mini">${W.nightly}</p></section>
+  ${need.length ? `<section class="panel"><div class="head"><h2>${W.needYou}</h2></div>${need.map(i => `<a class="row" href="${to(i)}">${thumb(i)}<span class="mid"><b dir="auto">${esc(tx(i, 'needs'))}</b><small><span dir="auto">${esc(tx(i, 'title'))}</span></small></span></a>`).join('')}</section>` : ''}</div></div>`;
 }
-const canPhoto = () => { try { return matchMedia('(pointer:coarse)').matches && !!navigator.canShare?.({files:[new File([''], 'a.jpg', {type:'image/jpeg'})]}); } catch { return false; } };
+function ideas() {
+  const left = picks().filter(i => !i.vote).length, T = tab || (left ? 'pick' : 'ask'), n = entries().filter(e => e.t === 'idea').length;
+  if (T === 'mine') { local.set('qure-seen', Math.max(0, ...fromTeam().map(e => e.n))); }
+  return `<h1>${W.ideasHead}</h1><div class="seg" role="group">${[['pick', W.tabPick, left], ['ask', W.tabAsk, ''], ['mine', W.mine, n]].map(([k, t, c]) => `<a href="#/ideas/${k}"${k === T ? ' aria-current="page"' : ''}>${t}${c ? ` <i>${c}</i>` : ''}</a>`).join('')}</div>
+  ${T === 'pick' ? pick() : T === 'ask' ? askForm() : `<section class="panel mineb"><ul class="reqs">${reqs()}</ul></section>`}`;
+}
 function askShow() {
-  const b = $('#bubble'); if (!b) return; b.textContent = askText(); local.set(DRAFT, ask); local.set('qure-name', ask.name);
+  badge(); const b = $('#bubble'); if (!b) return;
+  b.innerHTML = `<b dir="auto">${esc(ask.text.trim() || (voice ? W.voiceIn : '…'))}</b><small>${esc(askLine(ask))}</small>`; local.set(DRAFT, ask); local.set('qure-name', ask.name);
   document.querySelectorAll('[data-ask]').forEach(e => { const v = ask[e.dataset.ask]; e.setAttribute('aria-pressed', Array.isArray(v) ? v.includes(e.dataset.v) : v === e.dataset.v); });
-  const d = $('[data-f=date]'); if (d) d.hidden = ask.when !== 'date'; const n = $('#photoname'); if (n) n.innerHTML = photo ? `${esc(W.photoOn(photo.name))} <button type="button" class="link" data-nophoto>${W.remove}</button>` : '';
+  const d = $('[data-f=date]'); if (d) d.hidden = ask.when !== 'date';
+  const x = $('#extras'); if (x) x.innerHTML = (voice ? `<p class="att"><audio controls src="${voice.url}"></audio><button type="button" class="link" data-drop="voice">${W.remove}</button></p>` : '') + (photo ? `<p class="att"><img src="${photo.url}" alt=""><button type="button" class="link" data-drop="photo">${W.remove}</button></p>` : '');
 }
-async function sendAsk() {
-  if (ask.text.trim().length < 5) { $('#askerr').textContent = W.tooShort; return $('#asktext').focus(); }
-  const ref = Math.random().toString(36).slice(2, 6).toUpperCase(), t = askText(ref);
-  if (photo) { try { await navigator.share({files:[photo], text:t}); } catch (e) { if (e.name === 'AbortError') return; wa(t); } } else wa(t);
-  local.set(SENT, [{ref, title:ask.text.trim().slice(0, 140), at:now()}, ...local.get(SENT, [])].slice(0, 30));
-  ask = blank(); photo = null; draw('ideas'); toast(W.sentOk);
+async function takePhoto(f) {       // made small enough to send on a phone line
+  if (!f) return; const url = URL.createObjectURL(f), im = new Image(); im.src = url;
+  try { await im.decode(); } catch { return toast(W.badPhoto); }
+  const k = Math.min(1, 1300 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+  const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .74)); photo = {t:'image/jpeg', url:URL.createObjectURL(b), b:big64(new Uint8Array(await b.arrayBuffer()))}; askShow();
 }
+async function record(btn) {
+  if (rec) return rec.stop();
+  let s; try { s = await navigator.mediaDevices.getUserMedia({audio:true}); } catch { return toast(W.noMic); }
+  const t = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t)), parts = [], t0 = Date.now();
+  rec = new MediaRecorder(s, {mimeType:t, audioBitsPerSecond:32000}); rec.ondataavailable = e => parts.push(e.data);
+  const show = () => { const n = Math.floor((Date.now() - t0) / 1000), B = $('[data-rec]'); if (B) { B.textContent = `${W.stopRec} 0:${String(n).padStart(2, '0')}`; B.classList.add('live'); } if (n >= 59) rec?.stop(); };
+  const tick = setInterval(show, 500); show();
+  rec.onstop = async () => { clearInterval(tick); s.getTracks().forEach(x => x.stop()); rec = null; const b = new Blob(parts, {type:t.split(';')[0]}); voice = {t:b.type, url:URL.createObjectURL(b), b:big64(new Uint8Array(await b.arrayBuffer()))}; const B = $('[data-rec]'); if (B) { B.textContent = W.record; B.classList.remove('live'); } askShow(); };
+  rec.start(1000);
+}
+function sendAsk() {
+  if (rec) return rec.stop();
+  if (ask.text.trim().length < 5 && !voice) { $('#askerr').textContent = W.tooShort; return $('#asktext').focus(); }
+  const {name, ...x} = ask, att = photo || voice ? {photo:photo && {t:photo.t, b:photo.b}, voice:voice && {t:voice.t, b:voice.b}} : undefined;
+  send({t:'idea', ...x, text:x.text.trim(), ...(att ? {att, has:photo && voice ? 'both' : voice ? 'voice' : 'photo'} : {})});
+  ask = blank(); photo = voice = null; local.set(DRAFT, ask); location.hash = '#/ideas/mine'; toast(W.sentOk);
+}
+async function openFiles(id) {
+  const e = entries().find(x => x.id === id), el = document.getElementById('f-' + id); if (!e || !el) return; el.textContent = W.opening;
+  try {
+    let a = e.att; if (!a) { const P = await Promise.all(e.files.map(n => box('comments/' + n))); a = await unshut(P.map(p => p.body.slice(3)).join('')); }
+    const u = f => URL.createObjectURL(new Blob([un64(f.b)], {type:f.t}));
+    el.innerHTML = (a.voice ? `<audio controls src="${u(a.voice)}"></audio>` : '') + (a.photo ? `<img src="${u(a.photo)}" alt="">` : '');
+  } catch { el.textContent = W.noFile; }
+}
+// ---- the conversation under each post
+let mode = 'comment';
+function thread(i) {
+  return entries().filter(e => e.item === i.id && ['ok', 'change', 'comment', 'posted', 'vote'].includes(e.t) && e.v !== '').map(e => `<li class="say${e.team ? ' team' : ''}"><small>${esc(e.team ? W.team : e.name || W.someone)}${W.c}${nice(e.at)}${W.c}${clock(e.at)}${e.wait ? `${W.c}<em>${D.api ? W.sending : W.waiting}</em>` : ''}</small><p dir="auto">${e.t === 'ok' ? `<b class="s-ready st">${W.didOk}</b>` : e.t === 'change' ? `<b class="s-approval st">${W.didChange}</b> ` : e.t === 'posted' ? `<b class="st">${W.didPost(esc(e.where || acc(e.on)))}</b>` : e.t === 'vote' ? `<b class="st">${W.vote[e.v]}</b>` : ''}${esc(line(e))}</p>${!e.team && e.t !== 'vote' ? `<button type="button" class="link" data-undo="${esc(e.id)}">${W.undo}</button>` : ''}</li>`).join('') || `<li class="empty">${W.noTalk}</li>`;
+}
+const talk = i => `<h3 id="talkhead">${W.talk}</h3><ul class="thread" id="thread">${thread(i)}</ul><div class="talkbox"><textarea id="say" rows="2" dir="auto" maxlength="1500" aria-label="${W.talk}" placeholder="${mode === 'change' ? W.msgWhat : W.sayHint}"></textarea><div class="btns"><input type="text" id="sayname" dir="auto" autocomplete="name" placeholder="${W.q.name}" aria-label="${W.q.name}" value="${esc(local.get('qure-name', ''))}"><button class="btn main" data-say>${mode === 'change' ? W.sendChange : W.sendSay}</button></div></div>`;
 
 // ---- publish: copies the caption, hands over the file and opens the right place. A person always presses Post.
 const FB = 'asset_id=1400944623110700&business_id=2527638721056712';
@@ -253,7 +358,8 @@ function results() {
   return `<h1>${W.results}</h1><p class="lead">${W.resLead(fmt(D.statsAt || D.updated, {day:'numeric', month:'long'}))}</p>${table('facebook', 'views', ['viewers', 'likes', 'comments', 'shares'])}${table('linkedin', 'impressions', ['clicks', 'likes', 'comments'])}`;
 }
 function post(id) {
-  sheet.dataset.id = id;
+  document.body.append($('#toast'));     // it may be sitting in the window that is about to be redrawn
+  if (sheet.dataset.id !== id) mode = 'comment'; sheet.dataset.id = id;
   const i = byId(id), L = trail.includes(id) ? trail : D.items.map(i => i.id), at = L.indexOf(id);
   const go = (k, t, d) => `<button class="step" data-go="${esc(L[k] || '')}" aria-label="${t}" title="${t}"${L[k] ? '' : ' disabled'}><svg class="ic arrow" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg></button>`;
   const bar = `<div class="bar2">${i ? go(at - 1, W.prev, 'M12 4l-6 6 6 6') + `<span>${W.of(at + 1, L.length)}</span>` + go(at + 1, W.next, 'M8 4l6 6-6 6') : ''}<button class="x" data-close aria-label="${W.close}">×</button></div>`;
@@ -263,12 +369,14 @@ function post(id) {
   sheet.innerHTML = `${bar}<div class="post${i.file ? '' : ' plain'}">${i.file ? `<div class="media"><p class="wait">${W.loading[kind]}</p></div>` : ''}
   <div class="info">${st(s)}<h2 id="sheet-title" dir="auto">${esc(tx(i, 'title'))}</h2>
   ${i.needs ? `<p class="need s-${s}">${W.needs}${esc(tx(i, 'needs'))}</p>` : ''}
+  ${i.pick ? `<div class="btns">${['yes', 'maybe', 'no'].map(v => `<button class="btn${i.vote === v ? ' main' : ''}" data-vote="${v}" data-id="${esc(i.id)}" aria-pressed="${i.vote === v}">${W.vote[v]}</button>`).join('')}</div>` : ''}
   ${s === 'approval' ? `<div class="btns"><button class="btn main" data-ok>${W.approve}</button><button class="btn" data-change>${W.change}</button></div>` : ''}
   <div class="btns">${i.file ? `<button class="btn" data-save="${esc(i.id)}">${dl(i)}</button>` : ''}<button class="btn" data-link>${W.link}</button></div>
-  ${i.note ? `<p class="lead" dir="auto">${esc(tx(i, 'note'))}</p>` : ''}
+  ${i.hook ? `<p class="hookline" dir="auto">“${esc(tx(i, 'hook'))}”</p>` : ''}${i.note ? `<p class="lead" dir="auto">${esc(tx(i, 'note'))}</p>` : ''}
   ${pubBox(i)}
   ${caps(i).length ? `<h3>${W.capHead[script ? 'script' : i.type] || W.capHead.other}</h3>` : ''}${caps(i).map((c, k) => `<div class="capbox"><div><span>${c.for.map(f => W.cap[f] || f).join(W.and)}</span><button class="btn" data-copy="${esc(i.id)}" data-n="${k}">${W.copy}</button></div><pre dir="auto">${esc(c.text)}</pre></div>`).join('')}
   <h3>${W.where}</h3>${outs(i).map(p => `<div class="pl"><span class="where">${icon(p.on)}<span dir="auto">${esc(p.where || acc(p.on))}</span></span><span>${p.at ? nice(p.at) + (p.on === 'group' ? '' : W.c + clock(p.at)) : W.whenever}</span>${p.url ? `<a class="go" href="${esc(p.url)}" target="_blank" rel="noopener">${p.on === 'group' ? W.group : W.live}</a>` : ''}${st(pState(p, i))}${p.status !== 'published' ? (p.at ? `<p>${p.by === 'hand' ? W.byHand : W.bySelf}</p>` : '') : p.stats ? `<p>${stat(p.stats)}</p>` : ''}</div>`).join('') || `<p class="lead">${i.when ? W.best(esc(tx(i, 'when'))) : ''}${W.noDateYet}</p>`}
+  ${talk(i)}
   </div></div>`;
   if (i.file) media(i.file).then(async x => {
     const v = isVid(i), poster = v ? (await media(i.thumb)).url : '', box = $('.media', sheet); if (!box || sheet.dataset.id !== id) return;
@@ -288,6 +396,7 @@ function render() {
   }
   if (sheet.open) { sheet.close(); if (app.dataset.page && (location.hash || '#/') === back) return; }   // back to the same place in the list
   back = location.hash || '#/';
+  if (page === 'ideas') tab = ['pick', 'ask', 'mine'].includes(arg) ? arg : '';
   if (page === 'all') filter.status = ORDER.includes(arg) ? arg : '';
   draw({calendar:'calendar', all:'all', ideas:'ideas', results:'results'}[page] || 'today');
 }
@@ -305,6 +414,15 @@ async function copy(t, msg) {
   try { await navigator.clipboard.writeText(t); toast(msg); }
   catch { const a = document.createElement('textarea'); a.value = t; (sheet.open ? sheet : document.body).append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); toast(ok ? msg : W.noCopy); }
 }
+function vote(id, v) {
+  const el = $('#swipe'); send({t:'vote', item:id, v});
+  if (sheet.open) return post(id);
+  if (el && v && !matchMedia('(prefers-reduced-motion:reduce)').matches) { el.style.transition = '.22s'; el.style.transform = `translateX(${v === 'yes' ? 120 : v === 'no' ? -120 : 0}%) rotate(${v === 'yes' ? 9 : v === 'no' ? -9 : 0}deg)`; el.style.opacity = 0; setTimeout(() => app.dataset.page === 'ideas' && draw('ideas'), 220); } else draw('ideas');
+}
+function say() {
+  const t = $('#say').value.trim(), id = sheet.dataset.id; local.set('qure-name', $('#sayname').value.trim()); if (t.length < 2) return $('#say').focus();
+  send({t:mode, item:id, text:t}); mode = 'comment'; post(id); $('#talkhead').scrollIntoView({block:'start'}); toast(W.sentOk);
+}
 const step = id => id && location.replace('#/post/' + encodeURIComponent(id));
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -317,11 +435,17 @@ document.addEventListener('click', e => {
   else if (b.dataset.ask) { const f = b.dataset.ask, v = b.dataset.v; ask[f] = Array.isArray(ask[f]) ? (ask[f].includes(v) ? ask[f].filter(x => x !== v) : [...ask[f], v]) : v; askShow(); if (f === 'when' && v === 'date') $('[data-f=date]').focus(); }
   else if (b.dataset.start) { const T = $('#asktext'), all = Object.values(WORDS).flatMap(w => w.starts.map(x => x[1])), old = all.find(x => ask.text.startsWith(x)) || ''; ask.text = W.starts[b.dataset.start][1] + ask.text.slice(old.length); T.value = ask.text; T.focus(); T.setSelectionRange(T.value.length, T.value.length); askShow(); }
   else if (b.hasAttribute('data-sendask')) sendAsk();
-  else if (b.hasAttribute('data-nophoto')) { photo = null; $('#photo').value = ''; askShow(); }
+  else if (b.hasAttribute('data-rec')) record(b);
+  else if (b.dataset.drop) { if (b.dataset.drop === 'voice') voice = null; else photo = null; askShow(); }
+  else if (b.dataset.files) openFiles(b.dataset.files);
+  else if (b.dataset.undo) { send({t:'undo', to:b.dataset.undo}); if (sheet.open) post(sheet.dataset.id); toast(W.undone); }
+  else if (b.hasAttribute('data-skip')) { at++; draw('ideas'); }
+  else if (b.dataset.vote !== undefined) vote(b.dataset.id, b.dataset.vote);
+  else if (b.hasAttribute('data-say')) say();
   else if (b.dataset.pub) { b.disabled = true; publish(byId(sheet.dataset.id), +b.dataset.pub).finally(() => b.disabled = false); }
-  else if (b.dataset.posted) { const i = byId(sheet.dataset.id); wa(W.msgPosted(tx(i, 'title'), pubName(targets(i)[+b.dataset.posted])) + '\n' + here(i)); }
-  else if (b.hasAttribute('data-ok')) { const i = byId(sheet.dataset.id); wa(W.msgOk(tx(i, 'title')) + '\n' + here(i)); }
-  else if (b.hasAttribute('data-change')) { const i = byId(sheet.dataset.id); wa(W.msgChange(tx(i, 'title')) + '\n' + here(i) + '\n\n' + W.msgWhat); }
+  else if (b.dataset.posted) { const i = byId(sheet.dataset.id), x = targets(i)[+b.dataset.posted]; send({t:'posted', item:i.id, on:x.on, ...(x.on === 'group' ? {where:x.p.where} : {})}); post(i.id); toast(W.thanks); }
+  else if (b.hasAttribute('data-ok')) { const id = sheet.dataset.id; send({t:'ok', item:id}); post(id); toast(W.didOk); }
+  else if (b.hasAttribute('data-change')) { mode = 'change'; post(sheet.dataset.id); $('#talkhead').scrollIntoView({block:'start'}); $('#say').focus(); }
   else if (b.dataset.save) { b.disabled = true; save(byId(b.dataset.save)).finally(() => b.disabled = false); }
   else if (b.dataset.copy) copy(byId(b.dataset.copy).captions[+b.dataset.n].text, W.copied);
   else if (b.hasAttribute('data-link')) copy(location.href, W.linkDone);
@@ -337,13 +461,20 @@ document.addEventListener('input', e => {
   const k = e.target.id;
   if (k === 'show') $('#pw').type = e.target.checked ? 'text' : 'password';
   if (e.target.dataset.f) { ask[e.target.dataset.f] = e.target.value; if (e.target.dataset.f === 'text') $('#askerr').textContent = ''; askShow(); }
-  if (k === 'photo') { photo = e.target.files[0] || null; askShow(); }
+  if (k === 'photo') { takePhoto(e.target.files[0]); e.target.value = ''; }
   if (['q', 'on', 'status'].includes(k)) { filter[k] = e.target.value; if (k === 'status') { back = '#/all' + (filter.status ? '/' + filter.status : ''); history.replaceState(null, '', back); } refill(); }
 });
 // swipe sideways between posts on a phone or tablet
 let from = null;
 sheet.addEventListener('touchstart', e => { from = e.touches.length === 1 && !e.target.closest('video,pre,input') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, {passive:true});
 sheet.addEventListener('touchend', e => { if (!from) return; const x = e.changedTouches[0].clientX - from[0], y = e.changedTouches[0].clientY - from[1]; from = null; if (Math.abs(x) < 70 || Math.abs(y) > 50) return; const b = sheet.querySelectorAll('[data-go]')[(x < 0) === (lang === 'en') ? 1 : 0]; if (b) step(b.dataset.go); }, {passive:true});
+app.addEventListener('pointerdown', e => {
+  const c = e.target.closest('#swipe'); if (!c || e.button) return; const x0 = e.clientX, y0 = e.clientY; let dx = 0;
+  const mv = m => { dx = m.clientX - x0; if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(m.clientY - y0)) { c.style.transition = 'none'; c.style.transform = `translateX(${dx}px) rotate(${dx / 28}deg)`; c.dataset.lean = dx > 60 ? 'yes' : dx < -60 ? 'no' : ''; } };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', no); if (Math.abs(dx) > 110) vote(c.dataset.id, dx > 0 ? 'yes' : 'no'); else no(); };
+  const no = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', no); c.style.transition = '.2s'; c.style.transform = ''; c.dataset.lean = ''; };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', no);
+});
 sheet.addEventListener('cancel', e => { e.preventDefault(); location.hash = back; });
 sheet.addEventListener('close', () => { document.body.append($('#toast')); sheet.innerHTML = ''; });
 addEventListener('hashchange', render);
@@ -351,7 +482,7 @@ async function load(first) {
   if (!key) return;
   try {
     const d = JSON.parse(new TextDecoder().decode(await fetchOpen('data.bin?t=' + Date.now(), {cache:'no-store'})));
-    const changed = !D || d.updated !== D.updated; D = d; lastGood = Date.now();
+    const changed = !raw || d.updated !== raw.updated; if (changed) { raw = d; D = d; overlay(); } lastGood = Date.now(); setTimeout(sync, 50);
     document.body.classList.remove('locked'); fresh();
     if (changed && !(sheet.open && app.dataset.page) && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) render();
   } catch (e) {
