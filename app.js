@@ -1,5 +1,5 @@
 'use strict';
-const $ = (s, r = document) => r.querySelector(s), app = $('#app'), sheet = $('#sheet');
+const $ = (s, r = document) => r.querySelector(s), app = $('#app'), sheet = $('#sheet'), TOAST = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ORDER = ['approval', 'ready', 'scheduled', 'making', 'idea', 'published'];
 const ICON = {
@@ -21,7 +21,7 @@ function chrome() {
 }
 const fresh = () => { $('#fresh').textContent = $('#fresh2').textContent = D ? W.updated(nice(D.updated), clock(D.updated)) : ''; };
 function speak(l) {
-  lang = l; W = WORDS[l]; try { localStorage.setItem('qure-lang', l); } catch {}
+  hush(); lang = l; W = WORDS[l]; try { localStorage.setItem('qure-lang', l); } catch {}
   chrome(); if (D) { overlay(); draw(app.dataset.page || 'today'); if (sheet.open) post(sheet.dataset.id); } else if ($('#gate')) gate();
 }
 
@@ -47,7 +47,7 @@ function media(m) {     // {f: file, t: kind, n: download name} -> {blob, url}
 }
 const byId = id => D.items.find(i => i.id === id);
 // pictures open only when they are about to be seen, so a long list stays quick
-const seen = new IntersectionObserver(L => L.forEach(({isIntersecting, target:el}) => { if (!isIntersecting) return; seen.unobserve(el); const i = byId(el.dataset.m); if (i) media(i.thumb).then(x => el.src = x.url, () => {}); }), {rootMargin:'500px'});
+const seen = new IntersectionObserver(L => L.forEach(({isIntersecting, target:el}) => { if (!isIntersecting) return; seen.unobserve(el); const k = el.dataset.m, m = k === '@me' ? D.profile?.file : k[0] === '@' ? D.ab?.find(x => x.id === k.slice(1, -2))?.[k.slice(-1)] : byId(k)?.thumb; if (m) media(m).then(x => el.src = x.url, () => {}); }), {rootMargin:'500px'});
 function hydrate(root) { seen.disconnect(); root.querySelectorAll('img[data-m]:not([src])').forEach(el => seen.observe(el)); }
 async function save(i) {
   let x; try { x = await media(i.file); } catch { return toast(W.noSave); }
@@ -58,6 +58,7 @@ async function save(i) {
 }
 function grab(url, name) { const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); }
 function gate(msg = '') {
+  hush();
   key = D = raw = undefined; inbox.list = []; inbox.key = null; store.clear(); blobs.forEach(p => p.then(x => URL.revokeObjectURL(x.url), () => {})); blobs.clear();
   if (sheet.open) sheet.close();
   document.body.classList.add('locked'); delete app.dataset.page; fresh();
@@ -126,18 +127,77 @@ function card(i, acts) {
   return `<article class="card"><a href="${to(i)}"><div class="pic">${i.thumb ? `<img data-m="${esc(i.id)}" alt="">` : `<span class="words" dir="auto">${esc(c ? c.text.replace(/[#*>_]/g, '') : tx(i, 'note'))}</span>`}${isVid(i) ? `<span class="len">▶ ${i.length}</span>` : ''}</div>
   <div class="txt"><p class="kind">${st(iState(i))}<span>${W.k[i.type]}</span></p><h3 dir="auto">${esc(tx(i, 'title'))}</h3><p class="on">${[...new Set(outs(i).map(p => p.on))].map(icon).join('')}<span>${esc(whenLine(i))}</span></p></div></a>${acts ? `<div class="acts">${i.file ? `<button class="btn main" data-save="${esc(i.id)}">${dl(i)}</button>` : ''}${ig > -1 ? `<button class="btn" data-copy="${esc(i.id)}" data-n="${ig}">${W.copyCap}</button>` : ''}</div>` : ''}</article>`;
 }
+// ---- the week in one minute: written from the list itself, read out by the device's own voice
+let reading = -1;
+const abLeft = () => (D.ab || []).filter(x => !x.v), shotsLeft = () => (D.shots || []).filter(x => !clips(x.id).length);
+function weekLines() {
+  const n = now(), ev = merged(), w = W.wk, out = ev.filter(e => e.s === 'published' && day(e.p.at) > addDays(n, -7)), best = out.flatMap(e => outs(e.i).filter(p => p.stats?.views && day(p.at) > addDays(n, -7)).map(p => [e.i, p.stats.views])).sort((a, b) => b[1] - a[1])[0];
+  const wait = waiting(), up = igUp().filter(i => i.type !== 'story').length;
+  return [w.out(new Set(out.map(e => e.i.id)).size), best && w.best(tx(best[0], 'title'), best[1].toLocaleString('en')), w.next(ev.filter(e => (e.s === 'ready' || e.s === 'scheduled') && day(e.p.at) >= day(n) && day(e.p.at) <= addDays(n, 7)).length), w.ok(wait.length, wait[0] && tx(wait[0], 'title')), w.ig(up), w.ab(abLeft().length), w.film(shotsLeft().length)].filter(Boolean);
+}
+const waiting = () => D.items.filter(i => i.stage === 'approval').sort((a, b) => (a.type === 'article') - (b.type === 'article') || (b.film || 0) - (a.film || 0));
+const igUp = () => D.items.filter(i => i.file && outs(i).some(p => p.on === 'instagram' && pState(p, i) === 'ready')).sort((a, b) => (a.type === 'story') - (b.type === 'story') || (a.order || 99) - (b.order || 99));
+const weekBox = () => `<section class="panel week" id="week"><div class="head"><h2>${W.wkHead}</h2>${globalThis.speechSynthesis ? `<button class="btn" data-week>${reading < 0 ? '▶ ' + W.wkPlay : '■ ' + W.wkStop}</button>` : ''}</div><p>${weekLines().map((t, k) => `<span class="${k === reading ? 'on' : ''}" dir="auto">${esc(t)}</span>`).join(' ')}</p></section>`;
+function hush() { reading = -1; globalThis.speechSynthesis?.cancel(); }
+function mark() { const b = $('[data-week]'); if (b) b.textContent = reading < 0 ? '▶ ' + W.wkPlay : '■ ' + W.wkStop; document.querySelectorAll('#week p span').forEach((e, k) => e.classList.toggle('on', k === reading)); }
+function readWeek() {
+  if (reading >= 0) { hush(); return mark(); }
+  const V = speechSynthesis.getVoices(), like = l => V.find(v => v.lang.replace('_', '-').toLowerCase().startsWith(l)), v = lang === 'ar' ? like('ar-eg') || like('ar') : like('en-us') || like('en');
+  if (!v && V.length) return toast(W.wkNoVoice);
+  const L = weekLines(); reading = 0;       // one sentence at a time, so long texts do not get cut off
+  const next = k => { if (reading < 0) return; if (k >= L.length) { reading = -1; return mark(); } reading = k; mark(); const u = new SpeechSynthesisUtterance(L[k].replace(/[«»“”]/g, '')); u.lang = v?.lang || (lang === 'ar' ? 'ar-EG' : 'en-US'); if (v) u.voice = v; u.rate = .95; u.onend = () => next(k + 1); u.onerror = () => { reading = -1; mark(); }; speechSynthesis.speak(u); };
+  speechSynthesis.cancel(); next(0);
+}
+// ---- where each film with people stands
+const track = (S, n) => `<ol class="track" style="--n:${S.length}" aria-label="${S[Math.min(n, S.length - 1)]}">${S.map((t, x) => `<li class="${x <= n ? 'on' : ''}"${x === n ? ' aria-current="step"' : ''}>${t}</li>`).join('')}</ol>`;
+function films() {
+  const L = D.items.filter(i => i.film != null).sort((a, b) => b.film - a.film); if (!L.length) return '';
+  const n = i => i.changed ? 2 : i.film < 3 || i.stage ? i.film : iState(i) === 'published' ? 5 : 4;
+  return `<section class="shelfbox"><div class="head"><h2>${W.filmsHead}</h2></div><p class="lead">${W.filmsLead}</p><div class="films">${L.map(i => `<a class="film" href="${to(i)}">${thumb(i)}<span class="mid"><b dir="auto">${esc(tx(i, 'title'))}</b>${track(W.filmSteps, n(i))}</span></a>`).join('')}</div></section>`;
+}
+// ---- the Instagram page before it is posted
+let pvAll = true;
+function preview() {
+  const P = D.profile, wait = i => i.stage === 'approval', ig = i => outs(i).filter(p => p.on === 'instagram').pop(), L = D.items.map((i, n) => ({i, n, p:ig(i)})).filter(x => x.p && x.i.file && x.i.type !== 'story' && (x.p.status === 'published' || !x.i.stage || (pvAll && wait(x.i))));
+  const when = x => x.p.status === 'published' ? '0' + x.p.at : wait(x.i) ? '2' + String(x.i.order || 500 + x.n).padStart(4, '0') : '1' + String(x.i.order || 500 + x.n).padStart(4, '0');
+  L.sort((a, b) => when(a) < when(b) ? 1 : -1);
+  return `<h1>${W.pvHead}</h1><p class="lead">${W.pvLead}</p><div class="seg" role="group">${[[true, W.pvAll], [false, W.pvOk]].map(([v, t]) => `<button data-pv="${v ? 1 : ''}" aria-pressed="${pvAll === v}">${t}</button>`).join('')}</div>${pvAll ? `<p class="key1"><span class="st s-approval"><span class="band"></span>${W.s.approval}</span></p>` : ''}
+  <div class="phone" dir="ltr"><p class="ph1">${esc(P.handle)}</p><div class="ph2"><img class="me" data-m="@me" alt=""><p><b>${esc(P.name)}</b><br><span dir="auto">${W.pvPosts(L.length)}</span></p></div><p class="bio" dir="auto">${esc(P.bio)}<br><b>${esc(P.link)}</b></p>
+  <div class="tiles">${L.map(x => `<a href="${to(x.i)}" class="${wait(x.i) ? 'wait1' : ''}" aria-label="${esc(tx(x.i, 'title') + (wait(x.i) ? W.c + W.pvWait : ''))}"><img data-m="${esc(x.i.id)}" alt="">${isVid(x.i) ? '<span class="pl1">▶</span>' : ''}</a>`).join('')}</div>${L.length ? '' : `<p class="empty">${W.pvNone}</p>`}</div>`;
+}
+// ---- A or B, and the videos only the owner can film
+const clips = id => entries().filter(e => e.t === 'clip' && e.item === id);
+const abPage = () => `<p class="lead">${W.abLead}</p>${(D.ab || []).map(x => `<section class="ab"><h2 dir="auto">${esc(tx(x, 'q'))}</h2><div class="two2" dir="ltr">${['a', 'b'].map(k => `<button data-ab="${esc(x.id)}" data-v="${k}" aria-pressed="${x.v === k}" aria-label="${k.toUpperCase()}"><img data-m="@${esc(x.id)}.${k}" alt=""><span>${k.toUpperCase()}${x.v === k ? ' ✓' : ''}</span></button>`).join('')}</div>${x.v ? `<p class="mini1b">${W.abDone}: ${x.v.toUpperCase()}</p>` : ''}</section>`).join('')}`;
+let going = null;
+const shotPage = () => `<p class="lead">${W.filmLead}</p>${D.api ? '' : `<p class="lead"><b>${W.upOff}</b></p>`}<ul class="shots">${(D.shots || []).map((x, n) => { const c = clips(x.id).length, me = going?.id === x.id; return `<li class="panel"><span class="num" aria-hidden="true">${c ? '✓' : n + 1}</span><div><h2 dir="auto">${esc(tx(x, 'title'))}</h2><p dir="auto">${esc(tx(x, 'how'))}</p><p class="lead"><bdi>${W.forUse}${esc(tx(x, 'use'))}</bdi></p>${c ? `<p class="got">${W.upGot(c)}</p>` : ''}${me ? `<p role="status" id="going">${W.upGoing(going.pct)}</p><progress max="100" value="${going.pct}"></progress>` : D.api ? `<label class="btn file${c ? '' : ' main'}"${going ? ' aria-disabled="true"' : ''}>${c ? W.upMore : W.upClip}<input type="file" accept="video/*" data-clip="${esc(x.id)}"${going ? ' disabled' : ''}></label>` : ''}</div></li>`; }).join('')}</ul>`;
+const showGoing = () => { if (app.dataset.page !== 'ideas') return; const g = $('#going'), p = $('progress'); if (g && going && p) { g.textContent = W.upGoing(going.pct); p.value = going.pct; } else if ($('.shots')) { const y = scrollY; draw('ideas'); scrollTo(0, y); } };
+async function putClip(id, f) {      // locked on this device, then sent in pieces; the list only learns about it once every piece has arrived
+  if (!f || going || !D.api) return; if (f.size > 9e7) return toast(W.upBig);
+  going = {id, pct:0}; showGoing(); const api = D.api, name = Math.random().toString(36).slice(2, 12);
+  try {
+    const iv = crypto.getRandomValues(new Uint8Array(12)), c = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM', iv}, await boxKey(), await f.arrayBuffer())), all = new Uint8Array(12 + c.length); all.set(iv); all.set(c, 12);
+    const size = 4e6, N = Math.ceil(all.length / size), files = [];
+    for (let k = 0; k < N; k++) {
+      const path = `clips/${name}-${k}.bin`, body = JSON.stringify({message:'clip', content:big64(all.subarray(k * size, (k + 1) * size))});
+      for (let t = 0; ; t++) { let r = null; try { r = await fetch((api.base || 'https://api.github.com') + `/repos/${api.repo}/contents/${path}`, {method:'PUT', headers:{Authorization:'Bearer ' + api.key, Accept:'application/vnd.github+json', 'Content-Type':'application/json'}, body}); } catch {} if (r?.ok || (r?.status === 422 && t)) break; if (t > 2 || r?.status === 401 || r?.status === 403 || r?.status === 404) throw new Error('up'); await new Promise(z => setTimeout(z, 1500 * (t + 1))); }
+      files.push(path); going.pct = Math.round((k + 1) / N * 100); showGoing();
+    }
+    going = null; send({t:'clip', item:id, files, mime:f.type || 'video/mp4', size:f.size}); toast(W.sentOk);
+  } catch { going = null; toast(W.upFail); }
+  if ($('.shots')) { const y = scrollY; draw('ideas'); scrollTo(0, y); }
+}
+addEventListener('beforeunload', e => { if (going) e.preventDefault(); });
 function today() {
   const n = now(), ev = merged(), soon = ev.filter(e => e.s !== 'published' && day(e.p.at) >= day(n) && day(e.p.at) <= addDays(n, 7) && e.s !== 'check');
   const c = Object.fromEntries(ORDER.map(s => [s, D.items.filter(i => iState(i) === s).length]));
-  const up = D.items.filter(i => i.file && outs(i).some(p => p.on === 'instagram' && pState(p, i) === 'ready')).sort((a, b) => (a.type === 'story') - (b.type === 'story'));
-  const wait = D.items.filter(i => i.stage === 'approval').sort((a, b) => (a.type === 'article') - (b.type === 'article'));
+  const up = igUp(), wait = waiting();
   const late = ev.filter(e => e.s === 'late' || e.s === 'check');
   const set = soon.filter(e => e.s === 'ready' || e.s === 'scheduled').length, days = [...new Set(soon.map(e => day(e.p.at)))];
   const li = l => `<li><time>${nice(l.at)}${W.c}${clock(l.at)}</time>${l.item && byId(l.item) ? `<a href="#/post/${esc(l.item)}" dir="auto">${esc(tx(l, 'text'))}</a>` : `<span dir="auto">${esc(tx(l, 'text'))}</span>`}</li>`;
-  return `<h1>${fmt(n, {weekday:'long', day:'numeric', month:'long'})}</h1><p class="lead">${W.set(set)} ${soon.length > set ? W.more(soon.length - set) : ''}</p><a class="btn main cta" href="#/ideas">${W.askCta}</a>
+  return `<h1>${fmt(n, {weekday:'long', day:'numeric', month:'long'})}</h1><p class="lead">${W.set(set)} ${soon.length > set ? W.more(soon.length - set) : ''}</p>${weekBox()}<div class="btns quick"><a class="btn main" href="#/ideas/ask">${W.askCta}</a>${abLeft().length ? `<a class="btn" href="#/ideas/ab">${W.tabAb}: ${W.abLeft(abLeft().length)}</a>` : ""}${shotsLeft().length ? `<a class="btn" href="#/ideas/film">${W.shotsLeft(shotsLeft().length)}</a>` : ""}<a class="btn" href="#/preview">${W.pvHead}</a></div>
   <div class="strip">${ORDER.map(s => `<a class="s-${s}" href="#/all/${s}"><strong>${c[s]}</strong><span><span class="band"></span>${W.s[s]}</span></a>`).join('')}</div>
   ${wait.length ? `<section class="shelfbox"><div class="head"><h2>${W.okHead}</h2><a href="#/all/approval">${W.seeAll(wait.length)}</a></div><div class="shelf">${wait.map(i => card(i)).join('')}</div></section>` : ''}
-  <section class="shelfbox"><div class="head"><h2>${W.upHead}</h2></div><p class="lead">${up.length ? W.upLead : W.upNone}</p>${up.length ? `<div class="shelf">${up.map(i => card(i, true)).join('')}</div>` : ''}</section>
+  ${films()}<section class="shelfbox"><div class="head"><h2>${W.upHead}</h2><a href="#/preview">${W.pvLink}</a></div><p class="lead">${up.length ? W.upLead : W.upNone}</p>${up.length ? `<div class="shelf">${up.map(i => card(i, true)).join('')}</div>` : ''}</section>
   <div class="cols"><section><div class="head"><h2>${W.nextHead}</h2><a href="#/calendar">${W.openCal}</a></div>
     ${days.map(d => `<div class="day"><div>${label(d)}<small>${fmt(d, {day:'numeric', month:'long'})}</small></div><div>${soon.filter(e => day(e.p.at) === d).map(e => row(e)).join('')}</div></div>`).join('') || `<p class="empty">${W.noNext}</p>`}</section>
   <div class="stack">${late.length ? `<section class="panel"><div class="head"><h2>${W.lateHead}</h2></div>${late.map(e => row(e, nice(e.p.at))).join('')}</section>` : ''}
@@ -211,6 +271,7 @@ const entries = () => { const L = [...inbox.list, ...inbox.queue.filter(q => !in
 function overlay() {
   D = structuredClone(raw);
   for (const e of entries()) {
+    if (e.t === 'ab') { const x = D.ab?.find(x => x.id === e.item); if (x) x.v = e.v; continue; }
     const i = byId(e.item); if (!i || (i.askedAt && e.at < i.askedAt)) continue;
     if (e.t === 'ok' && (i.stage === 'approval' || i.changed)) { delete i.stage; delete i.needs; delete i.changed; outs(i).forEach(p => { if (p.status === 'planned') p.status = 'ready'; }); if (!outs(i).length) i.placements = [{on:'instagram', status:'ready', by:'hand'}]; }
     else if (e.t === 'change' && (i.stage === 'approval' || !i.stage)) { i.stage = 'making'; i.changed = true; i.needs = W.changeAsked + e.text; i.ar = {...i.ar, needs:W.changeAsked + e.text}; }
@@ -221,7 +282,7 @@ function overlay() {
 function refresh() {
   badge();
   if (sheet.open) { const i = byId(sheet.dataset.id), T = $('#thread'); if (i && T) T.innerHTML = thread(i); return; }
-  if (app.dataset.page === 'ideas') { const Q = $('.reqs'), S = $('#swipe'); if (Q) Q.innerHTML = reqs(); else if (!$('#ask') && !S?.style.transform) { const y = scrollY; draw('ideas'); scrollTo(0, y); } return; }
+  if (app.dataset.page === 'ideas') { const Q = $('.reqs'), S = $('#swipe'); if (Q) Q.innerHTML = reqs(); else if (!$('#ask') && !going && !S?.style.transform) { const y = scrollY; draw('ideas'); scrollTo(0, y); } return; }
   if (app.dataset.page && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) { const y = scrollY; draw(app.dataset.page); scrollTo(0, y); }
 }
 const fromTeam = () => inbox.list.filter(e => e.team);
@@ -240,10 +301,10 @@ const files = e => e.files || e.att ? `<button type="button" class="link" data-f
 const line = e => (lang === 'ar' && e.ar) || e.text || '';
 const picks = () => D.items.filter(i => i.pick);
 function reqs() {
-  const E = entries(), L = E.filter(e => e.t === 'idea').reverse();
+  const E = entries(), L = E.filter(e => e.t === 'idea' || e.t === 'more').reverse();
   return L.map(e => { const R = E.filter(x => x.t === 'reply' && x.to === e.id), last = R.filter(x => x.status).pop(), n = STEPS.indexOf(last?.status || 'sent'), it = R.map(x => byId(x.item)).filter(Boolean).pop();
-    return `<li class="req">${e.text ? `<p dir="auto"><b>${esc(e.text)}</b></p>` : ''}<small>${askLine(e)}<br>${[e.name && esc(e.name), `${nice(e.at)}${W.c}${clock(e.at)}`].filter(Boolean).join(W.c)}${e.wait ? `${W.c}<em>${D.api ? W.sending : W.waiting}</em>` : ''}</small> ${e.link ? `<a class="go" href="${esc(/^https?:\/\//i.test(e.link) ? e.link : 'https://' + e.link)}" target="_blank" rel="noopener noreferrer">${W.openLink}</a>` : ''} ${files(e)}
-    <ol class="track" aria-label="${W.steps[STEPS[n]]}">${STEPS.map((k, x) => `<li class="${x <= n ? 'on' : ''}"${x === n ? ' aria-current="step"' : ''}>${W.steps[k]}</li>`).join('')}</ol>${R.filter(x => x.text).map(x => `<p class="lead" dir="auto"><b>${W.team}:</b> ${esc(line(x))}</p>`).join('')}${it ? `<a class="go" href="${to(it)}">${W.seePost}</a>` : ''}${n === 0 ? `<button type="button" class="link" data-undo="${esc(e.id)}">${W.takeBack}</button>` : ''}</li>`; }).join('') || `<li class="empty">${W.noMine}</li>`;
+    const m = e.t === 'more' && byId(e.item); return `<li class="req">${m ? `<p dir="auto"><b>${esc(W.more3Line(tx(m, 'title')))}</b></p>` : e.text ? `<p dir="auto"><b>${esc(e.text)}</b></p>` : ''}<small>${e.t === 'more' ? '' : askLine(e) + '<br>'}${[e.name && esc(e.name), `${nice(e.at)}${W.c}${clock(e.at)}`].filter(Boolean).join(W.c)}${e.wait ? `${W.c}<em>${D.api ? W.sending : W.waiting}</em>` : ''}</small> ${e.link ? `<a class="go" href="${esc(/^https?:\/\//i.test(e.link) ? e.link : 'https://' + e.link)}" target="_blank" rel="noopener noreferrer">${W.openLink}</a>` : ''} ${files(e)}
+    ${track(STEPS.map(k => W.steps[k]), n)}${R.filter(x => x.text).map(x => `<p class="lead" dir="auto"><b>${W.team}:</b> ${esc(line(x))}</p>`).join('')}${it ? `<a class="go" href="${to(it)}">${W.seePost}</a>` : ''}${n === 0 ? `<button type="button" class="link" data-undo="${esc(e.id)}">${W.takeBack}</button>` : ''}</li>`; }).join('') || `<li class="empty">${W.noMine}</li>`;
 }
 function pick() {
   const P = picks(), left = P.filter(i => !i.vote), i = left[at % Math.max(1, left.length)], got = v => P.filter(i => i.vote === v);
@@ -269,10 +330,10 @@ function askForm() {
   ${need.length ? `<section class="panel"><div class="head"><h2>${W.needYou}</h2></div>${need.map(i => `<a class="row" href="${to(i)}">${thumb(i)}<span class="mid"><b dir="auto">${esc(tx(i, 'needs'))}</b><small><span dir="auto">${esc(tx(i, 'title'))}</span></small></span></a>`).join('')}</section>` : ''}</div></div>`;
 }
 function ideas() {
-  const left = picks().filter(i => !i.vote).length, T = tab || (left ? 'pick' : 'ask'), n = entries().filter(e => e.t === 'idea').length;
+  const left = picks().filter(i => !i.vote).length, T = tab || (left ? 'pick' : 'ask'), n = entries().filter(e => e.t === 'idea' || e.t === 'more').length;
   if (T === 'mine') { local.set('qure-seen', Math.max(0, ...fromTeam().map(e => e.n))); }
-  return `<h1>${W.ideasHead}</h1><div class="seg" role="group">${[['pick', W.tabPick, left], ['ask', W.tabAsk, ''], ['mine', W.mine, n]].map(([k, t, c]) => `<a href="#/ideas/${k}"${k === T ? ' aria-current="page"' : ''}>${t}${c ? ` <i>${c}</i>` : ''}</a>`).join('')}</div>
-  ${T === 'pick' ? pick() : T === 'ask' ? askForm() : `<section class="panel mineb"><ul class="reqs">${reqs()}</ul></section>`}`;
+  return `<h1>${W.ideasHead}</h1><div class="seg" role="group">${[['pick', W.tabPick, left], ['ab', W.tabAb, abLeft().length], ['film', W.tabFilm, shotsLeft().length], ['ask', W.tabAsk, ''], ['mine', W.tabMine, n]].map(([k, t, c]) => `<a href="#/ideas/${k}"${k === T ? ' aria-current="page"' : ''}>${t}${c ? ` <i>${c}</i>` : ''}</a>`).join('')}</div>
+  ${T === 'pick' ? pick() : T === 'ab' ? abPage() : T === 'film' ? shotPage() : T === 'ask' ? askForm() : `<section class="panel mineb"><ul class="reqs">${reqs()}</ul></section>`}`;
 }
 function askShow() {
   badge(); const b = $('#bubble'); if (!b) return;
@@ -315,7 +376,7 @@ async function openFiles(id) {
 // ---- the conversation under each post
 let mode = 'comment';
 function thread(i) {
-  return entries().filter(e => e.item === i.id && ['ok', 'change', 'comment', 'posted', 'vote'].includes(e.t) && e.v !== '').map(e => `<li class="say${e.team ? ' team' : ''}"><small>${esc(e.team ? W.team : e.name || W.someone)}${W.c}${nice(e.at)}${W.c}${clock(e.at)}${e.wait ? `${W.c}<em>${D.api ? W.sending : W.waiting}</em>` : ''}</small><p dir="auto">${e.t === 'ok' ? `<b class="s-ready st">${W.didOk}</b>` : e.t === 'change' ? `<b class="s-approval st">${W.didChange}</b> ` : e.t === 'posted' ? `<b class="st">${W.didPost(esc(e.where || acc(e.on)))}</b>` : e.t === 'vote' ? `<b class="st">${W.vote[e.v]}</b>` : ''}${esc(line(e))}</p>${!e.team && e.t !== 'vote' ? `<button type="button" class="link" data-undo="${esc(e.id)}">${W.undo}</button>` : ''}</li>`).join('') || `<li class="empty">${W.noTalk}</li>`;
+  return entries().filter(e => e.item === i.id && ['ok', 'change', 'comment', 'posted', 'vote', 'more'].includes(e.t) && e.v !== '').map(e => `<li class="say${e.team ? ' team' : ''}"><small>${esc(e.team ? W.team : e.name || W.someone)}${W.c}${nice(e.at)}${W.c}${clock(e.at)}${e.wait ? `${W.c}<em>${D.api ? W.sending : W.waiting}</em>` : ''}</small><p dir="auto">${e.t === 'ok' ? `<b class="s-ready st">${W.didOk}</b>` : e.t === 'change' ? `<b class="s-approval st">${W.didChange}</b> ` : e.t === 'posted' ? `<b class="st">${W.didPost(esc(e.where || acc(e.on)))}</b>` : e.t === 'more' ? `<b class="st">${W.more3Did}</b>` : e.t === 'vote' ? `<b class="st">${W.vote[e.v]}</b>` : ''}${esc(line(e))}</p>${!e.team && e.t !== 'vote' ? `<button type="button" class="link" data-undo="${esc(e.id)}">${W.undo}</button>` : ''}</li>`).join('') || `<li class="empty">${W.noTalk}</li>`;
 }
 const talk = i => `<h3 id="talkhead">${W.talk}</h3><ul class="thread" id="thread">${thread(i)}</ul><div class="talkbox"><textarea id="say" rows="2" dir="auto" maxlength="1500" aria-label="${W.talk}" placeholder="${mode === 'change' ? W.msgWhat : W.sayHint}"></textarea><div class="btns"><input type="text" id="sayname" dir="auto" autocomplete="name" placeholder="${W.q.name}" aria-label="${W.q.name}" value="${esc(local.get('qure-name', ''))}"><button class="btn main" data-say>${mode === 'change' ? W.sendChange : W.sendSay}</button></div></div>`;
 
@@ -351,14 +412,16 @@ async function publish(i, n) {
   const box = $('#after' + n); if (box) box.innerHTML = `<ol>${steps.map(t => `<li dir="auto">${esc(t)}</li>`).join('')}</ol><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${esc(W.openP(name))}</a> <button class="btn" data-posted="${n}">${W.posted}</button>`;
 }
 const here = i => location.origin + location.pathname + '#/post/' + encodeURIComponent(i.id);
+const asked = i => entries().some(e => e.t === 'more' && e.item === i.id);
+const moreBtn = (i, c) => asked(i) ? `<small class="didmore">✓ ${W.more3Did}</small>` : `<button type="button" class="${c}" data-more="${esc(i.id)}">${W.more3}</button>`;
 function results() {
   const ev = events().filter(e => e.p.stats), n = v => v == null ? '–' : Number(v).toLocaleString('en');
   const table = (on, main, cols) => { const L = ev.filter(e => e.p.on === on).sort((a, b) => b.p.stats[main] - a.p.stats[main]), max = Math.max(1, ...L.map(e => e.p.stats[main]));
-    return `<section class="res"><h2>${acc(on)}</h2><p class="lead">${W.sum(n(L.reduce((t, e) => t + (e.p.stats[main] || 0), 0)), W.m[main], L.length)}</p><div class="tablewrap"><table><thead><tr><th scope="col">${W.post}</th><th scope="col">${W.date}</th>${[main, ...cols].map(c => `<th scope="col">${W.m[c]}</th>`).join('')}</tr></thead><tbody>${L.map(e => `<tr><td><a href="${to(e.i)}" dir="auto">${esc(tx(e.i, 'title'))}</a></td><td>${fmt(e.p.at, {day:'numeric', month:'short'})}</td><td><span class="bar" style="width:${Math.round(e.p.stats[main] / max * 90)}px"></span>${n(e.p.stats[main])}</td>${cols.map(c => `<td>${n(e.p.stats[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`; };
+    return `<section class="res"><h2>${acc(on)}</h2><p class="lead">${W.sum(n(L.reduce((t, e) => t + (e.p.stats[main] || 0), 0)), W.m[main], L.length)}</p><div class="tablewrap"><table><thead><tr><th scope="col">${W.post}</th><th scope="col">${W.date}</th>${[main, ...cols].map(c => `<th scope="col">${W.m[c]}</th>`).join('')}</tr></thead><tbody>${L.map(e => `<tr><td><a href="${to(e.i)}" dir="auto">${esc(tx(e.i, 'title'))}</a>${moreBtn(e.i, 'link')}</td><td>${fmt(e.p.at, {day:'numeric', month:'short'})}</td><td><span class="bar" style="width:${Math.round(e.p.stats[main] / max * 90)}px"></span>${n(e.p.stats[main])}</td>${cols.map(c => `<td>${n(e.p.stats[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`; };
   return `<h1>${W.results}</h1><p class="lead">${W.resLead(fmt(D.statsAt || D.updated, {day:'numeric', month:'long'}))}</p>${table('facebook', 'views', ['viewers', 'likes', 'comments', 'shares'])}${table('linkedin', 'impressions', ['clicks', 'likes', 'comments'])}`;
 }
 function post(id) {
-  document.body.append($('#toast'));     // it may be sitting in the window that is about to be redrawn
+  document.body.append(TOAST);     // it may be sitting in the window that is about to be redrawn
   if (sheet.dataset.id !== id) mode = 'comment'; sheet.dataset.id = id;
   const i = byId(id), L = trail.includes(id) ? trail : D.items.map(i => i.id), at = L.indexOf(id);
   const go = (k, t, d) => `<button class="step" data-go="${esc(L[k] || '')}" aria-label="${t}" title="${t}"${L[k] ? '' : ' disabled'}><svg class="ic arrow" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg></button>`;
@@ -369,6 +432,7 @@ function post(id) {
   sheet.innerHTML = `${bar}<div class="post${i.file ? '' : ' plain'}">${i.file ? `<div class="media"><p class="wait">${W.loading[kind]}</p></div>` : ''}
   <div class="info">${st(s)}<h2 id="sheet-title" dir="auto">${esc(tx(i, 'title'))}</h2>
   ${i.needs ? `<p class="need s-${s}">${W.needs}${esc(tx(i, 'needs'))}</p>` : ''}
+  ${!i.stage && outs(i).some(p => p.status === 'published') ? `<div class="btns more3">${moreBtn(i, 'btn main')}${asked(i) ? '' : `<small>${W.more3Hint}</small>`}</div>` : ''}
   ${i.pick ? `<div class="btns">${['yes', 'maybe', 'no'].map(v => `<button class="btn${i.vote === v ? ' main' : ''}" data-vote="${v}" data-id="${esc(i.id)}" aria-pressed="${i.vote === v}">${W.vote[v]}</button>`).join('')}</div>` : ''}
   ${s === 'approval' ? `<div class="btns"><button class="btn main" data-ok>${W.approve}</button><button class="btn" data-change>${W.change}</button></div>` : ''}
   <div class="btns">${i.file ? `<button class="btn" data-save="${esc(i.id)}">${dl(i)}</button>` : ''}<button class="btn" data-link>${W.link}</button></div>
@@ -396,20 +460,20 @@ function render() {
   }
   if (sheet.open) { sheet.close(); if (app.dataset.page && (location.hash || '#/') === back) return; }   // back to the same place in the list
   back = location.hash || '#/';
-  if (page === 'ideas') tab = ['pick', 'ask', 'mine'].includes(arg) ? arg : '';
+  if (page === 'ideas') tab = ['pick', 'ab', 'film', 'ask', 'mine'].includes(arg) ? arg : '';
   if (page === 'all') filter.status = ORDER.includes(arg) ? arg : '';
-  draw({calendar:'calendar', all:'all', ideas:'ideas', results:'results'}[page] || 'today');
+  draw({calendar:'calendar', all:'all', ideas:'ideas', results:'results', preview:'preview'}[page] || 'today');
 }
 function draw(p) {
-  const same = app.dataset.page === p; app.dataset.page = p;
-  app.innerHTML = {today, calendar, all, ideas, results}[p](); if (p === 'ideas') askShow();
+  const same = app.dataset.page === p; app.dataset.page = p; if (p !== 'today') hush();
+  app.innerHTML = {today, calendar, all, ideas, results, preview}[p](); if (p === 'ideas') askShow();
   hydrate(app);
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (!same) scrollTo(0, 0);
   // on a phone the calendar is a long list, so start it at today
   const t = $('#nowday'); if (p === 'calendar' && !same && t?.offsetParent) scrollTo(0, t.getBoundingClientRect().top + scrollY - $('.top').offsetHeight - 12);
 }
-const toast = t => { const e = $('#toast'); (sheet.open ? sheet : document.body).append(e); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 1900); };
+const toast = t => { const e = TOAST; (sheet.open ? sheet : document.body).append(e); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 1900); };
 async function copy(t, msg) {
   try { await navigator.clipboard.writeText(t); toast(msg); }
   catch { const a = document.createElement('textarea'); a.value = t; (sheet.open ? sheet : document.body).append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); toast(ok ? msg : W.noCopy); }
@@ -439,6 +503,10 @@ document.addEventListener('click', e => {
   else if (b.dataset.drop) { if (b.dataset.drop === 'voice') voice = null; else photo = null; askShow(); }
   else if (b.dataset.files) openFiles(b.dataset.files);
   else if (b.dataset.undo) { send({t:'undo', to:b.dataset.undo}); if (sheet.open) post(sheet.dataset.id); toast(W.undone); }
+  else if (b.hasAttribute('data-week')) readWeek();
+  else if (b.dataset.pv !== undefined) { pvAll = !!b.dataset.pv; draw('preview'); }
+  else if (b.dataset.ab) { const x = D.ab.find(x => x.id === b.dataset.ab); if (x?.v !== b.dataset.v) { send({t:'ab', item:b.dataset.ab, v:b.dataset.v}); toast(W.thanksAb); } }
+  else if (b.dataset.more) { const id = b.dataset.more; send({t:'more', item:id}); if (sheet.open) post(id); else { const y = scrollY; draw('results'); scrollTo(0, y); } toast(W.more3Did); }
   else if (b.hasAttribute('data-skip')) { at++; draw('ideas'); }
   else if (b.dataset.vote !== undefined) vote(b.dataset.id, b.dataset.vote);
   else if (b.hasAttribute('data-say')) say();
@@ -461,6 +529,7 @@ document.addEventListener('input', e => {
   const k = e.target.id;
   if (k === 'show') $('#pw').type = e.target.checked ? 'text' : 'password';
   if (e.target.dataset.f) { ask[e.target.dataset.f] = e.target.value; if (e.target.dataset.f === 'text') $('#askerr').textContent = ''; askShow(); }
+  if (e.target.dataset.clip) { const f = e.target.files[0], id = e.target.dataset.clip; e.target.value = ''; putClip(id, f); }
   if (k === 'photo') { takePhoto(e.target.files[0]); e.target.value = ''; }
   if (['q', 'on', 'status'].includes(k)) { filter[k] = e.target.value; if (k === 'status') { back = '#/all' + (filter.status ? '/' + filter.status : ''); history.replaceState(null, '', back); } refill(); }
 });
@@ -476,7 +545,7 @@ app.addEventListener('pointerdown', e => {
   addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', no);
 });
 sheet.addEventListener('cancel', e => { e.preventDefault(); location.hash = back; });
-sheet.addEventListener('close', () => { document.body.append($('#toast')); sheet.innerHTML = ''; });
+sheet.addEventListener('close', () => { document.body.append(TOAST); sheet.innerHTML = ''; });
 addEventListener('hashchange', render);
 async function load(first) {
   if (!key) return;
