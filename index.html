@@ -12,24 +12,28 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=519655ae">
+<link rel="stylesheet" href="style.css?v=2d2d8fac">
 </head>
 <body class="locked">
 <header class="top">
-  <a class="brand" href="#/"><img src="icon.svg" alt="" width="30" height="30"><span>Qure <b>content</b></span></a>
-  <nav aria-label="Main">
-    <a href="#/" data-nav="today">Today</a>
-    <a href="#/calendar" data-nav="calendar">Calendar</a>
-    <a href="#/all" data-nav="all">All content</a>
-    <a href="#/results" data-nav="results">Results</a>
+  <a class="brand" href="#/"><img src="icon.svg" alt="" width="30" height="30"><span data-w="brand">Qure <b>content</b></span></a>
+  <nav data-label="menu">
+    <a href="#/" data-nav="today"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span data-w="today"></span></a>
+    <a href="#/calendar" data-nav="calendar"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/></svg><span data-w="calendar"></span></a>
+    <a href="#/all" data-nav="all"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg><span data-w="all"></span></a>
+    <a href="#/ideas" data-nav="ideas"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17.500h6M10 20.500h4M8.500 14.500a6 6 0 1 1 7 0c-.6.5-.8 1.200-.8 3H9.300c0-1.800-.2-2.500-.8-3z"/></svg><span data-w="ideas"></span></a>
+    <a href="#/results" data-nav="results"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg><span data-w="results"></span></a>
   </nav>
   <p class="fresh" id="fresh" role="status"></p>
+  <a class="tool" id="find" href="#/all" data-label="search"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/></svg></a>
+  <button class="tool" id="lang" type="button">العربية</button>
 </header>
-<main id="app" tabindex="-1"><p class="empty">Opening…</p></main>
-<footer><button class="lockbtn" id="lock" type="button">Lock this page on this device</button></footer>
+<main id="app" tabindex="-1"></main>
+<footer><p class="fresh2" id="fresh2"></p><button class="lockbtn" id="lock" type="button" data-w="lock"></button></footer>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>This page needs JavaScript turned on.</noscript>
-<script src="app.js?v=519655ae" defer></script>
+<script src="words.js?v=2d2d8fac" defer></script>
+<script src="app.js?v=2d2d8fac" defer></script>
 </body>
 </html>
