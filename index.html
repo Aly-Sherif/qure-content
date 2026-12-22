@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:; media-src blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Qure content</title>
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css?v=d392c3c6">
+</head>
+<body class="locked">
+<header class="top">
+  <a class="brand" href="#/"><img src="icon.svg" alt="" width="30" height="30"><span>Qure <b>content</b></span></a>
+  <nav aria-label="Main">
+    <a href="#/" data-nav="today">Today</a>
+    <a href="#/calendar" data-nav="calendar">Calendar</a>
+    <a href="#/all" data-nav="all">All content</a>
+    <a href="#/results" data-nav="results">Results</a>
+  </nav>
+  <p class="fresh" id="fresh" role="status"></p>
+</header>
+<main id="app" tabindex="-1"><p class="empty">Opening…</p></main>
+<footer><button class="lockbtn" id="lock" type="button">Lock this page on this device</button></footer>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>This page needs JavaScript turned on.</noscript>
+<script src="app.js?v=d392c3c6" defer></script>
+</body>
+</html>
