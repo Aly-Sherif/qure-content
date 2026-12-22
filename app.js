@@ -101,7 +101,8 @@ function today() {
   const n = now(), ev = merged(), soon = ev.filter(e => e.s !== 'published' && day(e.p.at) >= day(n) && day(e.p.at) <= addDays(n, 7) && e.s !== 'check');
   const c = Object.fromEntries(ORDER.map(s => [s, D.items.filter(i => iState(i) === s).length]));
   // the next post a person has to put out
-  const nx = soon.find(e => e.p.by === 'hand' && e.p.at >= n && e.i.file && e.p.on !== 'group' && e.i.type !== 'story') || soon.find(e => e.p.by === 'hand') || soon[0];
+  const free = D.items.filter(i => i.file && outs(i).some(p => p.on === 'instagram' && !p.at)).sort((a, b) => (a.type === 'story') - (b.type === 'story'));
+  const nx = free[0] && {i:free[0], p:outs(free[0]).find(p => p.on === 'instagram'), s:pState(outs(free[0])[0], free[0])};
   const wait = D.items.filter(i => i.stage === 'approval' && i.type !== 'article');
   const late = ev.filter(e => e.s === 'late' || e.s === 'check');
   const set = soon.filter(e => e.s === 'ready' || e.s === 'scheduled').length;
@@ -110,12 +111,12 @@ function today() {
   <p class="lead">${set ? `${set} posts are set for the next 7 days.` : 'Nothing is set for the next 7 days.'} ${soon.length > set ? `${soon.length - set} more need an OK before their date.` : ''}</p>
   <div class="strip">${ORDER.map(s => `<a class="s-${s}" href="#/all/${s}"><strong>${c[s]}</strong><span><span class="band"></span>${LABEL[s]}</span></a>`).join('')}</div>
   <div class="cols"><div class="stack">
-    ${nx ? `<section><div class="head"><h2>Next post to put out by hand</h2></div>${hero(nx)}</section>` : ''}
+    ${nx ? `<section><div class="head"><h2>Instagram: upload by hand, whenever you want</h2></div>${hero(nx)}${free.slice(1).map(i => { const p = outs(i).find(p => p.on === 'instagram'); return `<a class="row" href="#/post/${esc(i.id)}">${thumb(i)}<span style="min-width:0"><b dir="auto">${esc(i.title)}</b><small>${icon('instagram')}<span>${KIND[i.type]}, no date</span></small></span>${st(pState(p, i))}</a>`; }).join('')}</section>` : ''}
     <section><div class="head"><h2>Next 7 days</h2><a href="#/calendar">Open calendar</a></div>
       ${days.map(d => `<div class="day"><div>${label(d)}<small>${fmt(d, {day:'numeric', month:'long'})}</small></div><div>${soon.filter(e => day(e.p.at) === d).map(row).join('')}</div></div>`).join('') || '<p class="empty">Nothing has a date yet. Pick something from All content.</p>'}
     </section></div>
     <div class="stack">
-    ${wait.length ? `<section class="panel"><div class="head"><h2>Waiting for Ali's OK</h2><a href="#/all/approval">See all</a></div>${wait.slice(0, 5).map(i => `<a class="row" href="#/post/${esc(i.id)}">${thumb(i)}<span style="min-width:0"><b dir="auto">${esc(i.title)}</b><small><span>${outs(i)[0]?.at ? 'Planned for ' + nice(outs(i)[0].at).replace('Tom', 'tom').replace('Tod', 'tod') : esc(i.when || 'No date yet')}</span></small></span></a>`).join('')}</section>` : ''}
+    ${wait.length ? `<section class="panel"><div class="head"><h2>Waiting for Ali's OK</h2><a href="#/all/approval">See all</a></div>${wait.slice(0, 5).map(i => `<a class="row" href="#/post/${esc(i.id)}">${thumb(i)}<span style="min-width:0"><b dir="auto">${esc(i.title)}</b><small><span>${outs(i)[0] && !outs(i)[0].at ? 'Upload when you want' : outs(i)[0]?.at ? 'Planned for ' + nice(outs(i)[0].at).replace('Tom', 'tom').replace('Tod', 'tod') : esc(i.when || 'No date yet')}</span></small></span></a>`).join('')}</section>` : ''}
     ${late.length ? `<section class="panel"><div class="head"><h2>Date passed, was it posted?</h2></div>${late.map(e => `<a class="row" href="#/post/${esc(e.i.id)}">${thumb(e.i)}<span style="min-width:0"><b dir="auto">${esc(e.i.title)}</b><small>${icons(e)}<span>${places(e)}, ${nice(e.p.at)}</span></small></span></a>`).join('')}</section>` : ''}
     <section class="panel"><div class="head"><h2>Latest updates</h2></div><ul class="log">${D.log.slice(0, 8).map(l => `<li><time>${nice(l.at)}, ${clock(l.at)}</time>${l.item ? `<a href="#/post/${esc(l.item)}" dir="auto">${esc(l.text)}</a>` : `<span dir="auto">${esc(l.text)}</span>`}</li>`).join('')}</ul></section>
     </div></div>`;
@@ -123,7 +124,7 @@ function today() {
 function hero({i, p, s}) {
   const c = captionFor(i, p.on);
   return `<div class="next"><a class="pic" href="#/post/${esc(i.id)}" aria-label="Open ${esc(i.title)}">${i.thumb ? `<img data-m="${esc(i.id)}" alt="">` : c ? `<span class="words" dir="auto">${esc(c.text)}</span>` : ''}</a>
-  <div class="txt">${st(s)}<h2 dir="auto">${esc(i.title)}</h2><p class="when">${nice(p.at)}${p.on === 'group' ? ' in ' : ` at ${clock(p.at)} on `}<bdi>${esc(p.where || acc(p.on))}</bdi></p>${c ? `<p class="cap" dir="auto">${esc(c.text.replace(/\n+/g, '\n'))}</p>` : ''}
+  <div class="txt">${st(s)}<h2 dir="auto">${esc(i.title)}</h2><p class="when">${!p.at ? 'No date, for ' : nice(p.at) + ''}${!p.at ? '' : p.on === 'group' ? ' in ' : ` at ${clock(p.at)} on `}<bdi>${esc(p.where || acc(p.on))}</bdi></p>${c ? `<p class="cap" dir="auto">${esc(c.text.replace(/\n+/g, '\n'))}</p>` : ''}
   <div class="btns"><a class="btn main" href="#/post/${esc(i.id)}">Open post</a>${c ? `<button class="btn" data-copy="${esc(i.id)}" data-n="${i.captions.indexOf(c)}">Copy caption</button>` : ''}${i.file ? `<button class="btn" data-save="${esc(i.id)}">Download ${i.type === 'video' ? 'video' : 'picture'}</button>` : ''}</div></div></div>`;
 }
 function calendar() {
@@ -143,7 +144,7 @@ function cards() {
   const L = D.items.filter(i => match(i) && (!filter.status || iState(i) === filter.status)), key = i => outs(i).map(p => p.at).sort().pop() || '';
   L.sort((a, b) => ORDER.indexOf(iState(a)) - ORDER.indexOf(iState(b)) || (a.type === 'article') - (b.type === 'article') || (iState(a) === 'published' ? (key(a) < key(b) ? 1 : -1) : ((key(a) || '9') < (key(b) || '9') ? -1 : 1)));
   return L.map(i => { const s = iState(i), nxt = outs(i).filter(p => p.at && pState(p, i) !== 'published' && p.at >= day(now()))[0], lst = outs(i).filter(p => p.at).sort((a, b) => a.at < b.at ? 1 : -1)[0], c = (i.captions || [])[0];
-    const line = nxt ? nice(nxt.at) + (nxt.on === 'group' ? '' : ', ' + clock(nxt.at)) : lst ? nice(lst.at) : i.when || 'No date yet';
+    const line = nxt ? nice(nxt.at) + (nxt.on === 'group' ? '' : ', ' + clock(nxt.at)) : lst ? nice(lst.at) : i.when || (outs(i).length ? 'No date' : 'No date yet');
     return `<a class="card" href="#/post/${esc(i.id)}"><div class="pic">${i.thumb ? `<img data-m="${esc(i.id)}" alt="">` : `<span class="words" dir="auto">${esc(c ? c.text.replace(/[#*>_]/g, '') : i.note || '')}</span>`}</div><div class="txt"><p class="kind">${st(s)}<span>${KIND[i.type]}${i.length ? ' ' + i.length : ''}</span></p><h3 dir="auto">${esc(i.title)}</h3><p class="on">${[...new Set(outs(i).map(p => p.on))].map(icon).join('')}<span>${esc(line)}</span></p></div></a>`; }).join('') || '<p class="empty">Nothing matches. Clear the search or pick another status.</p>';
 }
 const tabs = () => `<button data-status="" aria-pressed="${!filter.status}">Everything <i>${D.items.filter(match).length}</i></button>` + ORDER.map(s => `<button data-status="${s}" class="s-${s}" aria-pressed="${filter.status === s}"><span class="band"></span>${LABEL[s]} <i>${D.items.filter(i => match(i) && iState(i) === s).length}</i></button>`).join('');
@@ -173,7 +174,7 @@ function post(id) {
   ${i.needs ? `<p class="need s-${s}">Needs: ${esc(i.needs)}</p>` : ''}
   <div class="btns">${i.file ? `<button class="btn main" data-save="${esc(i.id)}">Download ${i.type === 'video' ? 'video' : 'picture'}</button>` : ''}<button class="btn" data-link>Copy link to this post</button></div>
   ${i.note ? `<p class="lead">${esc(i.note)}</p>` : ''}
-  <h3>Where and when</h3>${outs(i).map(p => `<div class="pl"><span class="where">${icon(p.on)}<span dir="auto">${esc(p.where || acc(p.on))}</span></span><span>${nice(p.at)}${p.on === 'group' ? '' : ', ' + clock(p.at)}</span>${p.url ? `<a class="go" href="${esc(p.url)}" target="_blank" rel="noopener">${p.on === 'group' && p.status !== 'published' ? 'Open group' : p.on === 'group' ? 'Open group' : 'See it live'}</a>` : ''}${st(pState(p, i))}${p.status !== 'published' ? `<p>${p.by === 'hand' ? 'Someone posts this by hand.' : 'Goes out by itself.'}</p>` : p.stats ? `<p>${stat(p.stats)}</p>` : ''}</div>`).join('') || `<p class="lead">${i.when ? 'Best time: ' + esc(i.when) + '. ' : ''}No date yet.</p>`}
+  <h3>Where and when</h3>${outs(i).map(p => `<div class="pl"><span class="where">${icon(p.on)}<span dir="auto">${esc(p.where || acc(p.on))}</span></span><span>${p.at ? nice(p.at) + (p.on === 'group' ? '' : ', ' + clock(p.at)) : 'No date, upload it whenever you want'}</span>${p.url ? `<a class="go" href="${esc(p.url)}" target="_blank" rel="noopener">${p.on === 'group' && p.status !== 'published' ? 'Open group' : p.on === 'group' ? 'Open group' : 'See it live'}</a>` : ''}${st(pState(p, i))}${p.status !== 'published' ? `${p.at ? `<p>${p.by === 'hand' ? 'Someone posts this by hand.' : 'Goes out by itself.'}</p>` : ''}` : p.stats ? `<p>${stat(p.stats)}</p>` : ''}</div>`).join('') || `<p class="lead">${i.when ? 'Best time: ' + esc(i.when) + '. ' : ''}No date yet.</p>`}
   ${(i.captions || []).length ? `<h3>${i.type === 'article' ? 'Text' : i.type === 'story' ? 'Add in the app' : 'Captions'}</h3>` : ''}${(i.captions || []).map((c, k) => `<div class="capbox"><div><span>${c.for.map(f => names[f]).join(' and ')}</span><button class="btn" data-copy="${esc(i.id)}" data-n="${k}">Copy</button></div><pre dir="auto">${esc(c.text)}</pre></div>`).join('')}
   </div></div>`;
   if (i.file) media(i.file).then(async x => {
