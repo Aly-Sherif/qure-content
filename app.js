@@ -221,7 +221,7 @@ function overlay() {
 function refresh() {
   badge();
   if (sheet.open) { const i = byId(sheet.dataset.id), T = $('#thread'); if (i && T) T.innerHTML = thread(i); return; }
-  if (app.dataset.page === 'ideas') { const Q = $('.reqs'); if (Q) Q.innerHTML = reqs(); return; }
+  if (app.dataset.page === 'ideas') { const Q = $('.reqs'), S = $('#swipe'); if (Q) Q.innerHTML = reqs(); else if (!$('#ask') && !S?.style.transform) { const y = scrollY; draw('ideas'); scrollTo(0, y); } return; }
   if (app.dataset.page && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) { const y = scrollY; draw(app.dataset.page); scrollTo(0, y); }
 }
 const fromTeam = () => inbox.list.filter(e => e.team);
@@ -415,7 +415,7 @@ async function copy(t, msg) {
   catch { const a = document.createElement('textarea'); a.value = t; (sheet.open ? sheet : document.body).append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); toast(ok ? msg : W.noCopy); }
 }
 function vote(id, v) {
-  const el = $('#swipe'); send({t:'vote', item:id, v});
+  const el = $('#swipe'); if (el) el.style.transform ||= 'translateX(0)'; send({t:'vote', item:id, v});
   if (sheet.open) return post(id);
   if (el && v && !matchMedia('(prefers-reduced-motion:reduce)').matches) { el.style.transition = '.22s'; el.style.transform = `translateX(${v === 'yes' ? 120 : v === 'no' ? -120 : 0}%) rotate(${v === 'yes' ? 9 : v === 'no' ? -9 : 0}deg)`; el.style.opacity = 0; setTimeout(() => app.dataset.page === 'ideas' && draw('ideas'), 220); } else draw('ideas');
 }
