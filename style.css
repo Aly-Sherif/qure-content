@@ -36,7 +36,7 @@ nav a[aria-current]{color:var(--blue);background:var(--blue-bg)}
 footer{text-align:center;padding:0 16px 40px}
 .lockbtn:hover{color:var(--ink);border-color:var(--blue)}
 .locked nav,.locked .fresh,.locked .lockbtn,.locked #find{display:none}
-.locked #lang{margin-inline-start:auto}
+.locked #find+#lang{margin-inline-start:auto!important}
 .gate{max-width:400px;margin:9vh auto 0;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:30px 28px 28px}
 .gate h1{font-size:23px}
 .gate label{display:block;font-weight:500;margin:22px 0 6px}
