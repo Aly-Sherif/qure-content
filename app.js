@@ -196,7 +196,7 @@ function today() {
   const li = l => `<li><time>${nice(l.at)}${W.c}${clock(l.at)}</time>${l.item && byId(l.item) ? `<a href="#/post/${esc(l.item)}" dir="auto">${esc(tx(l, 'text'))}</a>` : `<span dir="auto">${esc(tx(l, 'text'))}</span>`}</li>`;
   return `<h1>${fmt(n, {weekday:'long', day:'numeric', month:'long'})}</h1><p class="lead">${W.set(set)} ${soon.length > set ? W.more(soon.length - set) : ''}</p>${weekBox()}<div class="btns quick"><a class="btn main" href="#/ideas/ask">${W.askCta}</a>${abLeft().length ? `<a class="btn" href="#/ideas/ab">${W.tabAb}: ${W.abLeft(abLeft().length)}</a>` : ""}${shotsLeft().length ? `<a class="btn" href="#/ideas/film">${W.shotsLeft(shotsLeft().length)}</a>` : ""}<a class="btn" href="#/preview">${W.pvHead}</a></div>
   <div class="strip">${ORDER.map(s => `<a class="s-${s}" href="#/all/${s}"><strong>${c[s]}</strong><span><span class="band"></span>${W.s[s]}</span></a>`).join('')}</div>
-  ${wait.length ? `<section class="shelfbox"><div class="head"><h2>${W.okHead}</h2><a href="#/all/approval">${W.seeAll(wait.length)}</a></div><div class="shelf">${wait.map(i => card(i)).join('')}</div></section>` : ''}
+  ${browse()}${wait.length ? `<section class="shelfbox"><div class="head"><h2>${W.okHead}</h2><a href="#/all/approval">${W.seeAll(wait.length)}</a></div><div class="shelf">${wait.map(i => card(i)).join('')}</div></section>` : ''}
   ${films()}<section class="shelfbox"><div class="head"><h2>${W.upHead}</h2><a href="#/preview">${W.pvLink}</a></div><p class="lead">${up.length ? W.upLead : W.upNone}</p>${up.length ? `<div class="shelf">${up.map(i => card(i, true)).join('')}</div>` : ''}</section>
   <div class="cols"><section><div class="head"><h2>${W.nextHead}</h2><a href="#/calendar">${W.openCal}</a></div>
     ${days.map(d => `<div class="day"><div>${label(d)}<small>${fmt(d, {day:'numeric', month:'long'})}</small></div><div>${soon.filter(e => day(e.p.at) === d).map(e => row(e)).join('')}</div></div>`).join('') || `<p class="empty">${W.noNext}</p>`}</section>
@@ -223,15 +223,21 @@ function cards() {
     return P.length ? `<section class="group"><h2 class="s-${s}"><span class="band"></span>${W.s[s]} <i>${P.length}</i></h2><div class="grid">${P.map(i => card(i)).join('')}</div></section>` : ''; }).join('')
     || `<p class="empty">${W.nothing}</p><button class="btn" data-clear>${W.clear}</button>`;
 }
-const tabs = () => Object.entries(W.g).map(([k, t]) => `<button data-kind="${k}" aria-pressed="${filter.kind === k}">${t} <i>${D.items.filter(i => match(i, k)).length}</i></button>`).join('');
+const KIC = {'':'<rect x="3" y="3" width="6" height="6" rx="1.500"/><rect x="11" y="3" width="6" height="6" rx="1.500"/><rect x="3" y="11" width="6" height="6" rx="1.500"/><rect x="11" y="11" width="6" height="6" rx="1.500"/>',
+  image:'<rect x="2.500" y="3.500" width="15" height="13" rx="2.500"/><circle cx="7" cy="8" r="1.400"/><path d="M3 14.500l4.200-3.700 3 2.600 3.300-3.400 4 4"/>', video:'<rect x="2.500" y="4" width="15" height="12" rx="2.500"/><path d="M8.500 7.500v5l4-2.500z"/>',
+  story:'<rect x="5.500" y="2" width="9" height="16" rx="2.500"/><path d="M8.500 15.300h3"/>', article:'<path d="M4 2.500h8.500L16 6v11.500H4zM7 8h6M7 11h6M7 14h4"/>', text:'<path d="M3 5h14M3 9h14M3 13h9"/>', people:'<circle cx="10" cy="6.500" r="3.200"/><path d="M3.800 17c.4-3.300 3-5 6.200-5s5.800 1.700 6.200 5"/>'};
+const kicon = k => `<svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${KIC[k]}</svg>`;
+const tabs = () => Object.entries(W.g).map(([k, t]) => `<button data-kind="${k}" aria-pressed="${filter.kind === k}">${kicon(k)}<span>${t}</span><i>${D.items.filter(i => match(i, k)).length}</i></button>`).join('');
+const browse = () => `<section class="shelfbox"><div class="head"><h2>${W.browse}</h2></div><div class="tabs">${Object.entries(W.g).filter(([k]) => k).map(([k, t]) => `<a href="#/all/${k}">${kicon(k)}<span>${t}</span><i>${D.items.filter(i => isKind(i, k)).length}</i></a>`).join('')}</div></section>`;
+const allHash = () => '#/all' + (filter.status ? '/' + filter.status : '') + (filter.kind ? '/' + filter.kind : '');
 function all() {
   const opt = (v, t, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`;
-  return `<h1>${W.all}</h1><div class="filters"><input type="search" id="q" placeholder="${W.find}" aria-label="${W.find}" value="${esc(filter.q)}">
+  return `<h1>${W.all}</h1><div class="tabs" id="kinds" role="group" aria-label="${W.type}">${tabs()}</div><div class="filters"><input type="search" id="q" placeholder="${W.find}" aria-label="${W.find}" value="${esc(filter.q)}">
   <select id="status" aria-label="${W.status}">${opt('', W.anyStatus, filter.status)}${ORDER.map(s => opt(s, W.s[s], filter.status)).join('')}</select>
   <select id="on" aria-label="${W.platform}">${opt('', W.allPlatforms, filter.on)}${Object.keys(D.accounts).map(k => opt(k, acc(k), filter.on)).join('')}</select></div>
-  <div class="tabs" role="group" aria-label="${W.type}">${tabs()}</div><div id="list">${cards()}</div>`;
+  <div id="list">${cards()}</div>`;
 }
-const refill = () => { $('#list').innerHTML = cards(); $('.tabs').innerHTML = tabs(); hydrate(app); };
+const refill = () => { $('#list').innerHTML = cards(); $('#kinds').innerHTML = tabs(); hydrate(app); };
 // ---- the inbox: everything written on this page is encrypted here and kept in one private box, then read back by both sides
 const local = {get(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }};
 const inbox = {list:[], queue:local.get('qure-queue', []), key:null, busy:false};
@@ -390,11 +396,12 @@ function targets(i) {
   const has = k => pubCap(i, k) || outs(i).some(p => p.on === k);
   return [...['instagram', 'facebook', 'linkedin'].filter(has).map(on => ({on, p:outs(i).filter(p => p.on === on).pop()})), ...outs(i).filter(p => p.on === 'group' && p.url && p.status !== 'published').map(p => ({on:'group', p}))];
 }
+const cropTip = () => matchMedia('(pointer:coarse)').matches ? W.crop : W.cropPc;
 const pubName = x => x.on === 'group' ? x.p.where : acc(x.on);
 function pubBox(i) {
   const T = targets(i); if (!T.length) return '';
   return `<h3>${W.pub}</h3>${i.stage === 'approval' ? `<p class="lead">${W.notYet}</p>` : ''}<div class="pub">${T.map((x, n) => { const s = x.p ? pState(x.p, i) : '', done = s === 'published';
-    return `<div class="pubrow"><button class="btn${done || s === 'scheduled' || i.stage ? '' : ' main'}" data-pub="${n}">${icon(x.on)}<span dir="auto">${esc(done ? W.pubAgain(pubName(x)) : W.pubOn(pubName(x)))}</span></button>${done ? `<small>${W.did}</small>` : s === 'scheduled' ? `<small>${W.auto2(nice(x.p.at) + W.c + clock(x.p.at))}</small>` : ''}<div class="after" id="after${n}" role="status"></div></div>`; }).join('')}</div>`;
+    return `<div class="pubrow"><button class="btn${done || s === 'scheduled' || i.stage ? '' : ' main'}" data-pub="${n}">${icon(x.on)}<span dir="auto">${esc(done ? W.pubAgain(pubName(x)) : W.pubOn(pubName(x)))}</span></button>${done ? `<small>${W.did}</small>` : s === 'scheduled' ? `<small>${W.auto2(nice(x.p.at) + W.c + clock(x.p.at))}</small>` : ''}${x.on === 'instagram' && i.type === 'image' && i.file ? `<small class="tip">${cropTip()}</small>` : ''}<div class="after" id="after${n}" role="status"></div></div>`; }).join('')}</div>`;
 }
 async function publish(i, n) {
   const x = targets(i)[n], c = pubCap(i, x.on), full = x.on === 'linkedin' && c, url = place(i, x.on, x.p, c?.text), steps = [], name = pubName(x);
@@ -435,7 +442,7 @@ function post(id) {
   ${!i.stage && outs(i).some(p => p.status === 'published') ? `<div class="btns more3">${moreBtn(i, 'btn main')}${asked(i) ? '' : `<small>${W.more3Hint}</small>`}</div>` : ''}
   ${i.pick ? `<div class="btns">${['yes', 'maybe', 'no'].map(v => `<button class="btn${i.vote === v ? ' main' : ''}" data-vote="${v}" data-id="${esc(i.id)}" aria-pressed="${i.vote === v}">${W.vote[v]}</button>`).join('')}</div>` : ''}
   ${s === 'approval' ? `<div class="btns"><button class="btn main" data-ok>${W.approve}</button><button class="btn" data-change>${W.change}</button></div>` : ''}
-  <div class="btns">${i.file ? `<button class="btn" data-save="${esc(i.id)}">${dl(i)}</button>` : ''}<button class="btn" data-link>${W.link}</button></div>
+  <div class="btns">${i.file ? `<button class="btn" data-save="${esc(i.id)}">${dl(i)}</button>` : ''}<button class="btn" data-link>${W.link}</button>${i.px ? `<small class="px">${W.full(i.px)}</small>` : ''}</div>
   ${i.hook ? `<p class="hookline" dir="auto">“${esc(tx(i, 'hook'))}”</p>` : ''}${i.note ? `<p class="lead" dir="auto">${esc(tx(i, 'note'))}</p>` : ''}
   ${pubBox(i)}
   ${caps(i).length ? `<h3>${W.capHead[script ? 'script' : i.type] || W.capHead.other}</h3>` : ''}${caps(i).map((c, k) => `<div class="capbox"><div><span>${c.for.map(f => W.cap[f] || f).join(W.and)}</span><button class="btn" data-copy="${esc(i.id)}" data-n="${k}">${W.copy}</button></div><pre dir="auto">${esc(c.text)}</pre></div>`).join('')}
@@ -461,7 +468,7 @@ function render() {
   if (sheet.open) { sheet.close(); if (app.dataset.page && (location.hash || '#/') === back) return; }   // back to the same place in the list
   back = location.hash || '#/';
   if (page === 'ideas') tab = ['pick', 'ab', 'film', 'ask', 'mine'].includes(arg) ? arg : '';
-  if (page === 'all') filter.status = ORDER.includes(arg) ? arg : '';
+  if (page === 'all') { const A = location.hash.split('/').slice(2); filter.status = A.find(a => ORDER.includes(a)) || ''; filter.kind = A.find(a => a && a in W.g) || ''; }
   draw({calendar:'calendar', all:'all', ideas:'ideas', results:'results', preview:'preview'}[page] || 'today');
 }
 function draw(p) {
@@ -491,7 +498,7 @@ const step = id => id && location.replace('#/post/' + encodeURIComponent(id));
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (e.target === sheet || b?.hasAttribute('data-close')) return void (location.hash = back);
-  if (e.target.closest('#find')) { e.preventDefault(); if (app.dataset.page !== 'all') { back = '#/all'; history.pushState(null, '', '#/all'); filter.status = ''; draw('all'); } scrollTo(0, 0); return $('#q')?.focus(); }
+  if (e.target.closest('#find')) { e.preventDefault(); if (app.dataset.page !== 'all') { back = '#/all'; history.pushState(null, '', '#/all'); filter.status = filter.kind = ''; draw('all'); } scrollTo(0, 0); return $('#q')?.focus(); }
   if (!b) return;
   if (b.id === 'lock') gate();
   else if (b.id === 'lang') speak(lang === 'ar' ? 'en' : 'ar');
@@ -518,7 +525,7 @@ document.addEventListener('click', e => {
   else if (b.dataset.copy) copy(byId(b.dataset.copy).captions[+b.dataset.n].text, W.copied);
   else if (b.hasAttribute('data-link')) copy(location.href, W.linkDone);
   else if (b.dataset.month) { const n = +b.dataset.month; month = n ? (n > 0 ? addDays(month + '-28', 5) : addDays(month + '-01', -1)).slice(0, 7) : now().slice(0, 7); draw('calendar'); }
-  else if (b.dataset.kind !== undefined) { filter.kind = b.dataset.kind; refill(); }
+  else if (b.dataset.kind !== undefined) { filter.kind = b.dataset.kind; back = allHash(); history.replaceState(null, '', back); refill(); $(`#kinds [data-kind="${filter.kind}"]`)?.focus({preventScroll:true}); }
   else if (b.hasAttribute('data-clear')) { filter = {status:'', on:'', kind:'', q:''}; back = '#/all'; history.replaceState(null, '', back); draw('all'); }
 });
 document.addEventListener('keydown', e => {
@@ -531,7 +538,7 @@ document.addEventListener('input', e => {
   if (e.target.dataset.f) { ask[e.target.dataset.f] = e.target.value; if (e.target.dataset.f === 'text') $('#askerr').textContent = ''; askShow(); }
   if (e.target.dataset.clip) { const f = e.target.files[0], id = e.target.dataset.clip; e.target.value = ''; putClip(id, f); }
   if (k === 'photo') { takePhoto(e.target.files[0]); e.target.value = ''; }
-  if (['q', 'on', 'status'].includes(k)) { filter[k] = e.target.value; if (k === 'status') { back = '#/all' + (filter.status ? '/' + filter.status : ''); history.replaceState(null, '', back); } refill(); }
+  if (['q', 'on', 'status'].includes(k)) { filter[k] = e.target.value; if (k === 'status') { back = allHash(); history.replaceState(null, '', back); } refill(); }
 });
 // swipe sideways between posts on a phone or tablet
 let from = null;
